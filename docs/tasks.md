@@ -58,12 +58,12 @@ factory-stations/
     { "id": "review", "name": "Review", "kind": "human", "column": "Review",
       "transitions": [ { "when": "outcome == 'approved'", "to": "done" } ] },
     { "id": "needs-you", "name": "Needs you", "kind": "human", "column": "Needs you" },
-    { "id": "done", "name": "Done", "kind": "terminal", "column": "Done" }
+    { "id": "done", "name": "Done", "kind": "done", "column": "Done" }
   ]
 }
 ```
 
-Fields: `id`, `name`, `kind` (agent | script | human | terminal), `column`, `skills`,
+Fields: `id`, `name`, `kind` (agent | script | human | done), `column`, `skills`,
 `run` (script command), `lane`, `entry` ("human-only" or empty), `transitions`
 (ordered list of `when` + `to`), `onError`, `onTimeout`.
 
