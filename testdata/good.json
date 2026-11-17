@@ -1,0 +1,11 @@
+{
+  "stages": [
+    { "id": "draft",  "name": "Draft",  "kind": "agent", "column": "Draft",
+      "skills": ["write-draft"], "transitions": [ { "when": "outcome == 'done'", "to": "review" } ],
+      "onError": "needs-you" },
+    { "id": "review", "name": "Review", "kind": "human", "column": "Review",
+      "transitions": [ { "when": "outcome == 'approved'", "to": "done" } ] },
+    { "id": "needs-you", "name": "Needs you", "kind": "human", "column": "Needs you" },
+    { "id": "done", "name": "Done", "kind": "done", "column": "Done" }
+  ]
+}
