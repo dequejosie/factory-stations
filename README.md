@@ -7,4 +7,4 @@ station asks for a person when something goes wrong.
 The engine knows nothing about what a station does. A factory is a stage list
 in a config file, plus the skills and scripts its stages run.
 
-Status: just started. See the task list for the first slices.
+Status: just started. See [docs/tasks.md](docs/tasks.md) for the first slices.
