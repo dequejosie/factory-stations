@@ -14,8 +14,6 @@ const (
 	KindDone   Kind = "done"
 )
 
-var knownKinds = []Kind{KindAgent, KindScript, KindHuman, KindDone}
-
 const EntryManual = "manual"
 
 type Transition struct {

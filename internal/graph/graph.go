@@ -31,10 +31,10 @@ func Mermaid(stages []config.Stage) string {
 func node(stage config.Stage) string {
 	label := quoted(displayName(stage))
 	id := nodeID(stage.ID)
-	switch stage.Kind {
-	case config.KindHuman:
+	switch role, _ := stage.Role(); role {
+	case config.WaitsForPerson:
 		return fmt.Sprintf("%s([%s])", id, label)
-	case config.KindDone:
+	case config.Finishes:
 		return fmt.Sprintf("%s((%s))", id, label)
 	default:
 		return fmt.Sprintf("%s[%s]", id, label)

@@ -43,3 +43,40 @@ func TestLoadTicketsReadsABoardFile(t *testing.T) {
 		t.Errorf("LoadTickets() = %+v", tickets)
 	}
 }
+
+func TestMemoryBoardMoveClearsThePersonsOutcome(t *testing.T) {
+	b := NewMemory([]Ticket{{ID: "T-1", Column: "Review", Outcome: "approved"}})
+
+	b.Move("T-1", "Done")
+
+	if got := b.Tickets()[0]; got.Outcome != "" {
+		t.Errorf("Outcome = %q after Move, want it cleared", got.Outcome)
+	}
+}
+
+func TestMemoryBoardSetOutcomeKeepsTheTicketInItsColumn(t *testing.T) {
+	b := NewMemory([]Ticket{{ID: "T-1", Column: "Review"}})
+
+	b.SetOutcome("T-1", "approved")
+
+	if got := b.Tickets()[0]; got != (Ticket{ID: "T-1", Column: "Review", Outcome: "approved"}) {
+		t.Errorf("Tickets()[0] = %+v", got)
+	}
+}
+
+func TestLoadTicketsReadsAPersonsOutcome(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.json")
+	content := `{"tickets":[{"id":"T-1","column":"Review","outcome":"approved"}]}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tickets, err := LoadTickets(path)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tickets[0].Outcome != "approved" {
+		t.Errorf("Outcome = %q, want approved", tickets[0].Outcome)
+	}
+}

@@ -45,15 +45,33 @@ func planTicket(stages []config.Stage, ticket board.Ticket) PlannedTicket {
 		}
 	}
 	planned := PlannedTicket{Heading: fmt.Sprintf("%s in %q (stage %s, %s)", ticket.ID, ticket.Column, stage.ID, stage.Kind)}
-	switch stage.Kind {
-	case config.KindHuman:
-		planned.Details = []string{"waits for a person"}
-	case config.KindDone:
+	switch role, _ := stage.Role(); role {
+	case config.WaitsForPerson:
+		planned.Details = plannedWait(stages, stage, ticket.Outcome)
+	case config.Finishes:
 		planned.Details = []string{"finished"}
 	default:
 		planned.Details = plannedRun(stages, stage)
 	}
 	return planned
+}
+
+// A person's outcome needs no run, so the dry run can give the one real answer using the same rules as Dispatch.
+// Counts start as in a fresh process: this would be the stage's first decision.
+func plannedWait(stages []config.Stage, stage config.Stage, outcome string) []string {
+	if outcome == "" {
+		return []string{"waits for a person"}
+	}
+	target, reason := chooseTarget(stage, Result{Outcome: outcome}, nil, runCounts{attempts: 1})
+	targetStage, found := stageByID(stages, target)
+	if !found {
+		return []string{fmt.Sprintf("person set outcome %q -> stays: %s", outcome, reason)}
+	}
+	line := fmt.Sprintf("person set outcome %q -> move to %q", outcome, targetStage.Column)
+	if reason != "" {
+		line += " (" + reason + ")"
+	}
+	return []string{line}
 }
 
 func plannedRun(stages []config.Stage, stage config.Stage) []string {

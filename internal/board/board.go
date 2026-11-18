@@ -8,12 +8,15 @@ import (
 )
 
 type Ticket struct {
-	ID     string `json:"id"`
-	Column string `json:"column"`
+	ID      string `json:"id"`
+	Column  string `json:"column"`
+	Outcome string `json:"outcome"`
 }
 
+// Outcome is empty until a person ends a human stage by setting it.
 type Board interface {
 	Tickets() []Ticket
+	// Move also clears the ticket's outcome, so a person's decision is used only once.
 	Move(ticketID, column string)
 }
 
@@ -33,6 +36,16 @@ func (m *Memory) Move(ticketID, column string) {
 	for i := range m.tickets {
 		if m.tickets[i].ID == ticketID {
 			m.tickets[i].Column = column
+			m.tickets[i].Outcome = ""
+			return
+		}
+	}
+}
+
+func (m *Memory) SetOutcome(ticketID, outcome string) {
+	for i := range m.tickets {
+		if m.tickets[i].ID == ticketID {
+			m.tickets[i].Outcome = outcome
 			return
 		}
 	}

@@ -134,7 +134,34 @@ Principles: 1 (the engine talks to a `Board` interface, not to GitHub), 3 (engin
 
 Finished when: `go test ./...` passes and the dry-run prints correct decisions for `examples/three-stage.json`.
 
+## Slice 3b - one home for what a kind means  (Claude writes, you review)
+
+Principle: 2. Four packages (validate, engine, plan, graph) each compare against the kinds `human`, `done`, `agent` and `script`. Adding a kind would mean editing all four.
+
+1. Test: `Kind.Info()` gives each kind's role (runs by itself, waits for a person, or finishes) and the fields it needs. An unknown kind is reported as unknown.
+2. Test: for every kind in `config.Kinds()`, `Dispatch` calls the runner only if the kind runs by itself.
+3. `validate`, `engine`, `plan` and `graph` ask the table. Existing tests stay green.
+
+Finished when: `go test ./...` passes and no non-test file outside `internal/config` names a kind constant.
+
+## Slice 4 - human stage resume  (Claude writes, you review)
+
+Principles: 1 (a person's answer reaches the engine through the `Board`), 2 (the engine takes a human stage's transitions, which `validate` and `graph` already show).
+
+A person ends a human stage by setting the ticket's outcome on the board. The engine then follows that stage's transitions, like for any other stage.
+
+1. `Ticket` gets an `outcome`, empty until a person sets it. `Move` clears it, so a decision is used once.
+2. Tests, each written first:
+   - A ticket in a human stage with no outcome is left alone.
+   - With outcome `approved`, it follows the first matching transition and the outcome is cleared.
+   - No transition matches -> `onError`. With no `onError`, the ticket stays, the outcome stays, and the decision says why.
+   - When a person decides, `failuresInARow` goes back to 0 for that ticket. `attempts` still counts.
+   - A ticket fails the gate 3 times, a person answers `retry`, and one more failure does not send it straight back to the person.
+3. `stations dispatch --dry-run` shows what a person's outcome would do. It uses the same decision code as `Dispatch`.
+
+Finished when: `go test ./...` passes and the dry run for `examples/three-stage.json` shows the decision for a ticket whose board entry has an outcome.
+
 ## Not in these slices
 
-Human stage resume, GitHub board adapter, lanes, budget, hours, the agent runner,
-install and release. They are slices 4-9 in the plan. Slice 10 ports the first use case.
+GitHub board adapter, real `dispatch` (without `--dry-run`, with saved counters), lanes, budget, hours,
+the agent runner, install and release. They are slices 5-9 in the plan. Slice 10 ports the first use case.

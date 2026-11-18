@@ -3,6 +3,7 @@
     { "id": "post-1", "column": "Write" },
     { "id": "post-2", "column": "Review" },
     { "id": "post-3", "column": "Published" },
-    { "id": "post-4", "column": "Needs attention" }
+    { "id": "post-4", "column": "Needs attention" },
+    { "id": "post-5", "column": "Review", "outcome": "changes-requested" }
   ]
 }

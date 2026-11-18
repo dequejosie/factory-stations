@@ -55,14 +55,15 @@ func (v *validator) checkIdentity(index int, stage Stage) {
 }
 
 func (v *validator) checkStage(stage Stage) {
-	if !slices.Contains(knownKinds, stage.Kind) {
+	info, known := stage.Kind.Info()
+	if !known {
 		v.addf("stage %q: unknown kind %q", stage.ID, stage.Kind)
 	}
-	if stage.Kind == KindAgent && len(stage.Skills) == 0 {
-		v.addf("stage %q: kind agent needs skills", stage.ID)
+	if info.NeedsSkills && len(stage.Skills) == 0 {
+		v.addf("stage %q: kind %s needs skills", stage.ID, stage.Kind)
 	}
-	if stage.Kind == KindScript && stage.Run == "" {
-		v.addf("stage %q: kind script needs run", stage.ID)
+	if info.NeedsRun && stage.Run == "" {
+		v.addf("stage %q: kind %s needs run", stage.ID, stage.Kind)
 	}
 
 	for i, transition := range stage.Transitions {
@@ -91,8 +92,8 @@ func (v *validator) checkFallback(stage Stage, field, target string) {
 }
 
 func (v *validator) checkManualEntry(from Stage, where, targetID string) {
-	runsByItself := from.Kind == KindAgent || from.Kind == KindScript
-	if runsByItself && v.byID[targetID].Entry == EntryManual {
+	role, _ := from.Role()
+	if role == RunsByItself && v.byID[targetID].Entry == EntryManual {
 		v.addf("stage %q, %s: %q is manual-entry, so only a person can move a ticket there", from.ID, where, targetID)
 	}
 }
@@ -107,7 +108,7 @@ func (v *validator) checkReachability() {
 
 	leadsToHuman := v.stagesLeadingToHuman()
 	for _, stage := range v.stages {
-		if stage.ID != "" && stage.Kind != KindDone && !leadsToHuman[stage.ID] {
+		if role, _ := stage.Role(); stage.ID != "" && role != Finishes && !leadsToHuman[stage.ID] {
 			v.addf("stage %q: no path to a human stage", stage.ID)
 		}
 	}
@@ -131,7 +132,7 @@ func (v *validator) reachableFrom(start string) map[string]bool {
 func (v *validator) stagesLeadingToHuman() map[string]bool {
 	leads := map[string]bool{}
 	for _, stage := range v.stages {
-		if stage.Kind == KindHuman {
+		if role, _ := stage.Role(); role == WaitsForPerson {
 			leads[stage.ID] = true
 		}
 	}

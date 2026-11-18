@@ -81,6 +81,7 @@ func TestDispatchDryRunPrintsDecisionsForTheExampleFactory(t *testing.T) {
 		"  on error -> move to \"Needs attention\"\n",
 		"post-2 in \"Review\" (stage review, human)\n  waits for a person\n",
 		"post-3 in \"Published\" (stage published, done)\n  finished\n",
+		"post-5 in \"Review\" (stage review, human)\n  person set outcome \"changes-requested\" -> move to \"Write\"\n",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout is missing %q:\n%s", want, stdout)

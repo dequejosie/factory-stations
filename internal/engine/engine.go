@@ -67,29 +67,55 @@ func (e *Engine) Dispatch() []Decision {
 			decisions = append(decisions, Decision{TicketID: ticket.ID, Reason: fmt.Sprintf("no stage uses column %q", ticket.Column)})
 			continue
 		}
-		if stage.Kind == config.KindHuman || stage.Kind == config.KindDone {
-			continue
+		switch role, _ := stage.Role(); role {
+		case config.RunsByItself:
+			decisions = append(decisions, e.runStage(ticket, stage))
+		case config.WaitsForPerson:
+			if ticket.Outcome != "" {
+				decisions = append(decisions, e.resumeAfterPerson(ticket, stage))
+			}
 		}
-		decisions = append(decisions, e.dispatchTicket(ticket, stage))
 	}
 	return decisions
 }
 
-func (e *Engine) dispatchTicket(ticket board.Ticket, stage config.Stage) Decision {
+func (e *Engine) runStage(ticket board.Ticket, stage config.Stage) Decision {
 	result, runErr := e.runner.Run(stage, ticket.ID)
 	counts := e.recordRun(runKey{ticket.ID, stage.ID}, runErr != nil || result.Outcome == failedOutcome)
+	return e.route(ticket, stage, result, runErr, counts)
+}
 
-	decision := Decision{TicketID: ticket.ID, From: stage.ID, Outcome: result.Outcome}
-	target, reason := e.chooseTarget(stage, result, runErr, counts)
-	decision.Reason = reason
+// resumeAfterPerson treats a person's outcome like a stage result. It also gives every stage of the ticket
+// its failed tries back, because the person has stepped in to fix what was failing.
+func (e *Engine) resumeAfterPerson(ticket board.Ticket, stage config.Stage) Decision {
+	counts := e.recordRun(runKey{ticket.ID, stage.ID}, false)
+	e.forgetFailures(ticket.ID)
+	return e.route(ticket, stage, Result{Outcome: ticket.Outcome}, nil, counts)
+}
+
+func (e *Engine) route(ticket board.Ticket, stage config.Stage, result Result, runErr error, counts runCounts) Decision {
+	target, reason := chooseTarget(stage, result, runErr, counts)
+	decision := Decision{TicketID: ticket.ID, From: stage.ID, Outcome: result.Outcome, Reason: reason}
 
 	targetStage, found := stageByID(e.stages, target)
 	if !found {
+		if target != "" {
+			decision.Reason = fmt.Sprintf("unknown stage %q", target)
+		}
 		return decision
 	}
 	e.board.Move(ticket.ID, targetStage.Column)
 	decision.To = targetStage.ID
 	return decision
+}
+
+func (e *Engine) forgetFailures(ticketID string) {
+	for key, counts := range e.counts {
+		if key.ticketID == ticketID {
+			counts.failuresInARow = 0
+			e.counts[key] = counts
+		}
+	}
 }
 
 func (e *Engine) recordRun(key runKey, failed bool) runCounts {
@@ -106,7 +132,7 @@ func (e *Engine) recordRun(key runKey, failed bool) runCounts {
 
 // chooseTarget returns the stage to move to, or "" with a reason when the ticket must stay put.
 // The reason is also set when the target is the onError stage, so a person can see why.
-func (e *Engine) chooseTarget(stage config.Stage, result Result, runErr error, counts runCounts) (target, reason string) {
+func chooseTarget(stage config.Stage, result Result, runErr error, counts runCounts) (target, reason string) {
 	if runErr != nil {
 		return onErrorTarget(stage, runErr.Error())
 	}
