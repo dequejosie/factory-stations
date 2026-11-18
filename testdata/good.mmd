@@ -1,0 +1,8 @@
+flowchart TD
+  draft["Draft"]
+  review(["Review"])
+  needs_attention(["Needs attention"])
+  done(("Done"))
+  draft -->|"outcome == 'succeeded'"| review
+  draft -.->|"error"| needs_attention
+  review -->|"outcome == 'approved'"| done

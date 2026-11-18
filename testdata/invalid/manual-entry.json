@@ -1,0 +1,9 @@
+{
+  "stages": [
+    { "id": "gate", "name": "Gate", "kind": "script", "column": "Gate", "run": "true",
+      "transitions": [ { "when": "outcome == 'succeeded'", "to": "approve" } ], "onError": "help"  },
+    { "id": "approve", "name": "Approve", "kind": "human", "column": "Approve", "entry": "manual", "transitions": [ { "when": "outcome == 'approved'", "to": "done" } ] },
+    { "id": "help", "name": "Help", "kind": "human", "column": "Help" },
+    { "id": "done", "name": "Done", "kind": "done", "column": "Done" }
+  ]
+}

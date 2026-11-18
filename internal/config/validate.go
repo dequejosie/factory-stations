@@ -1,0 +1,165 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/dequejosie/factory-stations/internal/expr"
+)
+
+// Validate reports every problem it finds, one per line, so a person can fix them in one pass.
+func Validate(stages []Stage) error {
+	if len(stages) == 0 {
+		return errors.New("no stages")
+	}
+
+	v := validator{stages: stages, byID: map[string]Stage{}, columnOwner: map[string]string{}}
+	for i, stage := range stages {
+		v.checkIdentity(i, stage)
+	}
+	for _, stage := range stages {
+		v.checkStage(stage)
+	}
+	v.checkReachability()
+	return errors.Join(v.errs...)
+}
+
+type validator struct {
+	stages      []Stage
+	byID        map[string]Stage
+	columnOwner map[string]string
+	errs        []error
+}
+
+func (v *validator) addf(format string, args ...any) {
+	v.errs = append(v.errs, fmt.Errorf(format, args...))
+}
+
+func (v *validator) checkIdentity(index int, stage Stage) {
+	if stage.ID == "" {
+		v.addf("stage %d: id is required", index+1)
+		return
+	}
+	if _, taken := v.byID[stage.ID]; taken {
+		v.addf("stage %q: duplicate id", stage.ID)
+		return
+	}
+	v.byID[stage.ID] = stage
+
+	if owner, taken := v.columnOwner[stage.Column]; taken {
+		v.addf("stage %q: column %q is already used by stage %q", stage.ID, stage.Column, owner)
+		return
+	}
+	v.columnOwner[stage.Column] = stage.ID
+}
+
+func (v *validator) checkStage(stage Stage) {
+	if !slices.Contains(knownKinds, stage.Kind) {
+		v.addf("stage %q: unknown kind %q", stage.ID, stage.Kind)
+	}
+	if stage.Kind == KindAgent && len(stage.Skills) == 0 {
+		v.addf("stage %q: kind agent needs skills", stage.ID)
+	}
+	if stage.Kind == KindScript && stage.Run == "" {
+		v.addf("stage %q: kind script needs run", stage.ID)
+	}
+
+	for i, transition := range stage.Transitions {
+		if _, err := expr.Parse(transition.When); err != nil {
+			v.addf("stage %q, transition %d: invalid condition: %v", stage.ID, i+1, err)
+		}
+		if _, known := v.byID[transition.To]; !known {
+			v.addf("stage %q, transition %d: unknown target %q", stage.ID, i+1, transition.To)
+			continue
+		}
+		v.checkManualEntry(stage, fmt.Sprintf("transition %d", i+1), transition.To)
+	}
+	v.checkFallback(stage, "onError", stage.OnError)
+	v.checkFallback(stage, "onTimeout", stage.OnTimeout)
+}
+
+func (v *validator) checkFallback(stage Stage, field, target string) {
+	if target == "" {
+		return
+	}
+	if _, known := v.byID[target]; !known {
+		v.addf("stage %q: unknown %s target %q", stage.ID, field, target)
+		return
+	}
+	v.checkManualEntry(stage, field, target)
+}
+
+func (v *validator) checkManualEntry(from Stage, where, targetID string) {
+	runsByItself := from.Kind == KindAgent || from.Kind == KindScript
+	if runsByItself && v.byID[targetID].Entry == EntryManual {
+		v.addf("stage %q, %s: %q is manual-entry, so only a person can move a ticket there", from.ID, where, targetID)
+	}
+}
+
+func (v *validator) checkReachability() {
+	reachable := v.reachableFrom(v.stages[0].ID)
+	for _, stage := range v.stages {
+		if stage.ID != "" && !reachable[stage.ID] {
+			v.addf("stage %q: cannot be reached from the first stage", stage.ID)
+		}
+	}
+
+	leadsToHuman := v.stagesLeadingToHuman()
+	for _, stage := range v.stages {
+		if stage.ID != "" && stage.Kind != KindDone && !leadsToHuman[stage.ID] {
+			v.addf("stage %q: no path to a human stage", stage.ID)
+		}
+	}
+}
+
+func (v *validator) reachableFrom(start string) map[string]bool {
+	seen := map[string]bool{}
+	pending := []string{start}
+	for len(pending) > 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		pending = append(pending, v.targets(id)...)
+	}
+	return seen
+}
+
+func (v *validator) stagesLeadingToHuman() map[string]bool {
+	leads := map[string]bool{}
+	for _, stage := range v.stages {
+		if stage.Kind == KindHuman {
+			leads[stage.ID] = true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, stage := range v.stages {
+			if leads[stage.ID] {
+				continue
+			}
+			if slices.ContainsFunc(v.targets(stage.ID), func(id string) bool { return leads[id] }) {
+				leads[stage.ID] = true
+				changed = true
+			}
+		}
+	}
+	return leads
+}
+
+func (v *validator) targets(stageID string) []string {
+	stage := v.byID[stageID]
+	var ids []string
+	for _, transition := range stage.Transitions {
+		ids = append(ids, transition.To)
+	}
+	for _, fallback := range []string{stage.OnError, stage.OnTimeout} {
+		if fallback != "" {
+			ids = append(ids, fallback)
+		}
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { _, known := v.byID[id]; return !known })
+}

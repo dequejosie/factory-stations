@@ -1,0 +1,20 @@
+{
+  "stages": [
+    { "id": "write", "name": "Write", "kind": "script", "column": "Write",
+      "run": "echo '{\"outcome\":\"succeeded\",\"reason\":\"draft written\"}' > stage-result.json",
+      "transitions": [
+        { "when": "outcome == 'succeeded'", "to": "review" },
+        { "when": "outcome == 'failed' && failuresInARow >= 3", "to": "needs-attention" },
+        { "when": "outcome == 'failed'", "to": "write" }
+      ],
+      "onError": "needs-attention" },
+    { "id": "review", "name": "Review", "kind": "human", "column": "Review",
+      "transitions": [
+        { "when": "outcome == 'approved'", "to": "published" },
+        { "when": "outcome == 'changes-requested'", "to": "write" }
+      ] },
+    { "id": "needs-attention", "name": "Needs attention", "kind": "human", "column": "Needs attention",
+      "transitions": [ { "when": "outcome == 'retry'", "to": "write" } ] },
+    { "id": "published", "name": "Published", "kind": "done", "column": "Published" }
+  ]
+}
