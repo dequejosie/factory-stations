@@ -17,7 +17,7 @@ Issues found while walking through the code for slices 1-5. Crossed-out items ar
 - ~~**`Board.Move` cannot fail.** A real board (GitHub) can fail, so it needs an error result.~~ Fixed in slice 5.
 - ~~**`dispatch` without `--dry-run` is not built.** It prints usage.~~ Fixed in slice 5.
 - **Counts are saved only at the end of a run.** The board is saved after every move, but a crash in the middle loses that run's counts. The next run then undercounts `attempts` and `failuresInARow`.
-- **Nothing stops two `dispatch` runs at once.** Both would read and write the same board and history files. Lanes or a lock file would fix this.
+- **Nothing stops two `dispatch` runs at once.** Both would read and write the same board and history files. Lanes or a lock file would fix this. A real board such as GitHub makes overlapping runs much more likely, and a second run could move the same ticket twice. Do this before slice 6 (the GitHub board adapter). Not tested: I did not run two at once.
 - **`agent` stages always go to `onError`.** `CommandRunner` needs a `run` command, and there is no agent runner yet.
 - **A person sets an outcome by editing the board file.** There is no command for it. The GitHub board adapter will make this natural.
 - ~~**A bad transition target gives an empty plan line.** `plannedWait` assumes a validated config.~~ Fixed: the line now says `unknown stage`.
@@ -60,3 +60,4 @@ Checked by search: `Trigger`, `Lane` and `Settings` are never read. `boardFields
 - `main.go`: `validate`, `drawGraph`, `dryRunDispatch` and `dispatch` repeat the same "load config, print error, return 1" block (see the slice 5 review above).
 - Dry-run lists every possible move per ticket, because the real outcome is only known after a stage runs.
 - The engine, command runner and dry-run tests were not run red on their own. They failed to compile before the code existed.
+- Saving the board rewrites the file with a different indent than a hand-written one. It changes no meaning, but it makes a hand-edited board file show as changed in a diff. Seen in a real run of `dispatch` on a copy of `examples/three-stage.board.json`.
