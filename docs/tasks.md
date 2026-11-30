@@ -62,6 +62,7 @@ factory-stations/
   internal/config/            reads and checks the stage list (slice 1)
   internal/graph/             prints the diagram (slice 2)
   internal/engine/            picks the next stage for a ticket (slice 3)
+  internal/shellrunner/       runs a stage's `run` command and reads its result file
   internal/board/             the Board interface + an in-memory board for tests (slice 3)
   testdata/                   example configs, good and bad
   examples/three-stage.json   the config used to prove the engine is generic
@@ -161,7 +162,25 @@ A person ends a human stage by setting the ticket's outcome on the board. The en
 
 Finished when: `go test ./...` passes and the dry run for `examples/three-stage.json` shows the decision for a ticket whose board entry has an outcome.
 
+## Slice 5 - real `dispatch`  (Claude writes, you review)
+
+Principles: 1 (a file board replaces the in-memory board without touching the engine), 3 (saving the counts is its own piece, separate from the engine's decisions).
+
+`stations dispatch <config> <board-file>` runs one pass: it runs stages, moves tickets and saves everything. Run `--dry-run` first on a real board.
+
+1. `Board.Move` returns an error, because a real board can fail. A move of an unknown ticket is an error too.
+2. A file board reads the board file and saves it after every move, so a crash loses nothing. It writes a temporary file and renames it, so a crash cannot leave half a file.
+3. The engine can export its counts (`attempts`, `failuresInARow`) and load them back. A file next to the board file holds them: `<board-file without .json>.history.json`. A missing file means empty counts.
+4. Tests, each written first:
+   - A failed `Move` shows in the decision and does not stop the other tickets.
+   - Counts saved by one run are used by the next run.
+   - The file board's moves are on disk when the program ends, and the person's outcome is cleared.
+   - `stations dispatch` on a copy of `examples/three-stage.json` runs the stage, moves the ticket, and saves the board and the counts.
+5. Each decision is printed on one line.
+
+Finished when: `go test ./...` passes, and two runs of `stations dispatch` on a copy of the example give the same result as one engine running twice.
+
 ## Not in these slices
 
-GitHub board adapter, real `dispatch` (without `--dry-run`, with saved counters), lanes, budget, hours,
-the agent runner, install and release. They are slices 5-9 in the plan. Slice 10 ports the first use case.
+GitHub board adapter, lanes, budget, hours, the agent runner, a time limit for stage commands,
+install and release. They are slices 6-9 in the plan. Slice 10 ports the first use case.

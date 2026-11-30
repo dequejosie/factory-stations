@@ -1,6 +1,6 @@
 # Review notes
 
-Issues found while walking through the code for slices 1-3. Nothing here is fixed yet.
+Issues found while walking through the code for slices 1-5. Crossed-out items are fixed.
 
 ## Open questions
 
@@ -11,12 +11,16 @@ Issues found while walking through the code for slices 1-3. Nothing here is fixe
 
 ## Gaps in what we built
 
-- **Config typos are silent.** `Load` ignores unknown JSON keys, so `"transitons"` passes validation. Fix: reject unknown keys.
-- **`onTimeout` does nothing at run time.** `validate` checks it, but the engine never times a command out, and `CommandRunner` has no time limit.
-- **Counts are lost between runs.** `attempts` and `failuresInARow` live in memory, so a new `dispatch` starts from zero. Real dispatch needs to store them.
-- **`Board.Move` cannot fail.** The slice 3 task gives it no error result. A real board (GitHub) can fail, so it will need one.
-- **`dispatch` without `--dry-run` is not built.** It prints usage. Human resume is therefore only visible in tests and in the dry run, because nothing saves a person's outcome or the counts between runs.
-- **A bad transition target gives an empty plan line.** `plannedWait` assumes a validated config.
+- ~~**Config typos are silent.** `Load` ignores unknown JSON keys, so `"transitons"` passes validation. Fix: reject unknown keys.~~ Fixed: `Load` rejects unknown keys. `Lane`, `Trigger` and `Settings` are still accepted and unused.
+- **`onTimeout` does nothing at run time.** `validate` checks it, but the engine never times a command out, and `CommandRunner` has no time limit. This matters more now: a script that hangs blocks the whole `dispatch` pass.
+- ~~**Counts are lost between runs.** `attempts` and `failuresInARow` live in memory, so a new `dispatch` starts from zero. Real dispatch needs to store them.~~ Fixed in slice 5 (history file).
+- ~~**`Board.Move` cannot fail.** A real board (GitHub) can fail, so it needs an error result.~~ Fixed in slice 5.
+- ~~**`dispatch` without `--dry-run` is not built.** It prints usage.~~ Fixed in slice 5.
+- **Counts are saved only at the end of a run.** The board is saved after every move, but a crash in the middle loses that run's counts. The next run then undercounts `attempts` and `failuresInARow`.
+- **Nothing stops two `dispatch` runs at once.** Both would read and write the same board and history files. Lanes or a lock file would fix this.
+- **`agent` stages always go to `onError`.** `CommandRunner` needs a `run` command, and there is no agent runner yet.
+- **A person sets an outcome by editing the board file.** There is no command for it. The GitHub board adapter will make this natural.
+- ~~**A bad transition target gives an empty plan line.** `plannedWait` assumes a validated config.~~ Fixed: the line now says `unknown stage`.
 - **Banned-words check is not built.** The boundary section asks for a CI check on use-case names. No slice includes it.
 
 - **A first stage with no id causes noisy errors.** The reachability check starts from that id, finds nothing, and reports every other stage as unreachable.
@@ -33,17 +37,26 @@ Verdict: partly modular and flexible. The engine only sees a `Runner`, a `Board`
 
 Done: one home for each kind (slice 3b), and human decisions reaching the engine (slice 4).
 
-Checked by search: `Trigger`, `Lane` and `Settings` are never read. `boardFields` does not exist in the code. What a kind means is written in four packages (validate, engine, plan, graph).
+Checked by search: `Trigger`, `Lane` and `Settings` are never read. `boardFields` does not exist in the code. ~~What a kind means is written in four packages (validate, engine, plan, graph).~~ Fixed in slice 3b.
 
-- **Your own `when` variables.** `expr.Env` has three fixed fields. Make it a lookup, then let tickets and results add fields. Needed for "stage chosen by a ticket property".
-- **Richer `Runner` input and `Result`.** `Run(stage, ticketID)` gets no ticket, attempt count or `settings`. `Result` drops any extra keys a script writes. Pass a context struct and keep extra result fields.
+- ~~**Your own `when` variables.** `expr.Env` has three fixed fields. Make it a lookup, then let tickets and results add fields. Needed for "stage chosen by a ticket property".~~ Fixed: `expr` takes a `Schema` and an `Env` map, and `config` owns the variable names. Still open: nothing yet feeds ticket properties into the `Env`.
+- **Richer `Runner` input and `Result`.** ~~`Run(stage, ticketID)` takes loose arguments.~~ Fixed: `Run` takes a `RunRequest`. Still open: it carries no attempt count or `settings`, and `Result` drops any extra keys a script writes.
 - **Pick a runner per kind.** Today one runner serves every kind, and `agent` stages always fail.
-- **One lookup for stages.** `stageByID`, `stageInColumn` and the "targets of a stage" list exist in several packages. Plan also ignores `onTimeout`, which graph shows.
+- **One lookup for stages.** ~~`stageByID` and `stageInColumn` exist in several packages.~~ They now live only in `engine`. ~~The "targets of a stage" list exists in `validate`, `graph` and `plan`, and `plan` ignores `onTimeout`.~~ Fixed: `Stage.Exits()` in `config` is the one list.
 - **Parallel branches** are blocked because a ticket has one column. Model them later as child tickets, not a new feature.
-- **`Plan` repeats `Dispatch`'s decision logic.** Share one function. `Board.Move` should return an error.
+- **`Plan` repeats `Dispatch`'s decision logic.** Share one function. ~~`Board.Move` should return an error.~~ Fixed in slice 5.
+
+## Slice 5 design-principles review
+
+- ~~**DRY: the dry run ignores saved counts.** `plannedWait` in `plan.go` always uses `Counts{Attempts: 1}`, but `dispatch` loads the history file. The two can show different moves. The comment above `plannedWait` is now wrong too. Fix: load the history the same way `dispatch` does.~~ Fixed: the dry run loads the history file and shares `recordPersonDecision` with `Dispatch`.
+- **DRY: the board file's shape is written twice.** `LoadTickets` and `File.save` in `board.go` each declare `{"tickets": [...]}`. Fix: one named type that both use.
+- ~~**Easier to change: `File` embeds `*Memory`.** `File` gets `SetOutcome`, which changes a ticket without saving. Fix: keep `Memory` as a private field and pass on only `Tickets` and `Move`.~~ Fixed.
+- ~~**DRY: two formats for a move.** The real run prints stage ids (`draft -> review`). The dry run prints columns (`move to "Review"`). Fix: have the dry run build `Decision` values and print them with `Decision.String`.~~ Fixed: the dry run uses `decide` and `Decision.String` for a person's outcome, and prints stage ids for possible moves.
+- ~~**One purpose: the shell runner lives in the engine package.** It also holds the `stage-result.json` format.~~ Fixed: moved to `internal/shellrunner`, which owns the file format. `engine.Result` has no JSON tags.
+- **DRY: the error-print block.** It appears six times in `main.go`. A failed save also returns `exitInvalid`, the code for bad input.
 
 ## Small cleanups
 
-- `main.go`: `validate`, `drawGraph` and `dryRunDispatch` repeat the same "load config, print error, return 1" block.
+- `main.go`: `validate`, `drawGraph`, `dryRunDispatch` and `dispatch` repeat the same "load config, print error, return 1" block (see the slice 5 review above).
 - Dry-run lists every possible move per ticket, because the real outcome is only known after a stage runs.
 - The engine, command runner and dry-run tests were not run red on their own. They failed to compile before the code existed.
