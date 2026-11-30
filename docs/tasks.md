@@ -1,4 +1,4 @@
-# Tasks for slices 1-3
+# Tasks for slices 1-6
 
 Repo: `factory-stations`. Command: `stations`. Data folder: `~/.stations/`.
 Language: Go, standard library only. Every slice starts with a failing test.
@@ -180,7 +180,57 @@ Principles: 1 (a file board replaces the in-memory board without touching the en
 
 Finished when: `go test ./...` passes, and two runs of `stations dispatch` on a copy of the example give the same result as one engine running twice.
 
+## Slice 6a - one run at a time  (Claude writes, you review)
+
+Principles: 3 (the lock is its own small piece; the engine does not know about it), 2 (the board's history file and its lock file get their names from one place).
+
+Two `dispatch` runs on one board could move the same ticket twice. A real board makes this likely, so this comes before the GitHub board.
+
+1. A `lockfile` package: `Acquire(path)` makes the lock file, and releasing it removes the file. The file holds the process id of its owner.
+2. A lock left by a process that is no longer running is taken over. A crash must not block every later run. This uses a unix call, so macOS and Linux only.
+3. One function gives the base path for a board's saved state. The history file is `<base>.history.json` and the lock is `<base>.lock`.
+4. Tests, each written first:
+   - A second `Acquire` on the same path fails, and the error names the other process id.
+   - After a release, the next `Acquire` works, and the lock file is gone.
+   - A lock file whose process is dead is taken over.
+   - `stations dispatch` while another run holds the lock exits with 1, says so, and changes nothing.
+   - `stations dispatch --dry-run` ignores the lock, because it only reads.
+   - The lock is released after a run, also when the run fails.
+
+Finished when: `go test ./...` passes, and starting a second `stations dispatch` while the first is still running refuses to start.
+
+## Slice 6 - GitHub board  (Claude writes, you review)
+
+Principles: 1 (a GitHub board replaces the file board without touching the engine), 3 (talking to GitHub is a small client; the board turns its answers into tickets).
+
+A ticket is an issue or pull request on a GitHub project. Its column is the project's Status field. A person ends a human stage by setting the project's Outcome field. Move clears that field, like the file board does.
+
+1. `Board.Tickets` returns an error, because a real board can fail to list. `Dispatch` then does nothing and reports the error.
+2. A `Client` interface with one method that sends a GraphQL query and returns the JSON. The real client runs `gh api graphql`, so there is no token handling in this repo. Tests use a fake client.
+3. The GitHub board:
+   - `Tickets` reads every item of the project, across pages. A ticket's id is `owner/repo#number`. Items that are not issues or pull requests are skipped.
+   - `Move` sets Status to the named column and clears Outcome. A failure comes back as an error.
+4. `stations init <config> github:<owner>/<project-number>` adds a Status option for each stage column and an Outcome field when they are missing. It never removes or renames anything. `--dry-run` lists what it would add.
+5. `stations dispatch` and `dispatch --dry-run` accept `github:<owner>/<project-number>` in place of a board file. The history and lock files go in the data folder, named after the project.
+6. Tests, each written first:
+   - With a fake client: items become tickets with the right id, column and outcome.
+   - With a fake client: a project with 250 items is read in full.
+   - A failed `Move` returns an error, and `Dispatch` shows it and carries on with the other tickets.
+   - A failed `Tickets` makes `Dispatch` do nothing and return the error.
+   - `init` adds only what is missing, and a second `init` adds nothing.
+   - `dispatch --dry-run` on a GitHub board sends no change to GitHub.
+   - The real client runs `gh api graphql` with the query. The test puts a fake `gh` script first on the path.
+
+Finished when: `go test ./...` passes. Then check by hand against a throwaway GitHub project: `init`, `dispatch --dry-run`, then `dispatch` moves a ticket, and an outcome set in the GitHub page is read on the next run.
+
+Kept open on purpose, because a team will later run this in CI:
+- Only one function reads the board argument (`github:<owner>/<project-number>`), so a project name can be accepted later without touching anything else.
+- Saved counts and the lock are each read and written in one place. A CI run has no local disk to keep them on, so a later slice may store the counts on the project and use the workflow's own concurrency setting instead of the lock file.
+- Nothing in the engine or the board names a local path or a user's home folder.
+
+Check before building `init`: what GitHub does to the items already in a column when options are added to a Status field. If it can clear their Status, `init` must refuse to touch a field that has items.
+
 ## Not in these slices
 
-GitHub board adapter, lanes, budget, hours, the agent runner, a time limit for stage commands,
-install and release. They are slices 6-9 in the plan. Slice 10 ports the first use case.
+Lanes, budget, hours, the agent runner, a time limit for stage commands,
+install and release. They come after slice 6 in the plan. Slice 10 ports the first use case.
