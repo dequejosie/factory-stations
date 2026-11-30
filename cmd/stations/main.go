@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
 	"github.com/dequejosie/factory-stations/internal/graph"
+	"github.com/dequejosie/factory-stations/internal/lockfile"
 	"github.com/dequejosie/factory-stations/internal/shellrunner"
 )
 
@@ -88,6 +90,18 @@ func dispatch(configPath, boardPath string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
+	lock, err := lockfile.Acquire(lockPathFor(boardPath))
+	if err != nil {
+		var held *lockfile.HeldError
+		if errors.As(err, &held) {
+			fmt.Fprintf(stderr, "another dispatch is running (process %d)\n", held.PID)
+		} else {
+			fmt.Fprintln(stderr, err)
+		}
+		return exitInvalid
+	}
+	defer lock.Release()
+
 	fileBoard, err := board.OpenFile(boardPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -118,5 +132,13 @@ func dispatch(configPath, boardPath string, stdout, stderr io.Writer) int {
 }
 
 func historyPathFor(boardPath string) string {
-	return strings.TrimSuffix(boardPath, ".json") + ".history.json"
+	return savedStatePathFor(boardPath) + ".history.json"
+}
+
+func lockPathFor(boardPath string) string {
+	return savedStatePathFor(boardPath) + ".lock"
+}
+
+func savedStatePathFor(boardPath string) string {
+	return strings.TrimSuffix(boardPath, ".json")
 }

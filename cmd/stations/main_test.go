@@ -9,6 +9,7 @@ import (
 
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/engine"
+	"github.com/dequejosie/factory-stations/internal/lockfile"
 )
 
 func runCommand(args ...string) (exitCode int, stdout, stderr string) {
@@ -265,5 +266,73 @@ func TestDryRunUsesTheSavedCounts(t *testing.T) {
 
 	if !strings.Contains(stdout, "post-1: review -> published") {
 		t.Errorf("dry run ignored the saved counts:\n%s", stdout)
+	}
+}
+
+const oneTicketInWrite = `{"tickets":[{"id":"post-1","column":"Write"}]}`
+
+func holdLockFor(t *testing.T, boardPath string) {
+	t.Helper()
+	lock, err := lockfile.Acquire(strings.TrimSuffix(boardPath, ".json") + ".lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lock.Release() })
+}
+
+func TestDispatchRefusesToRunWhileAnotherRunHoldsTheLock(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	holdLockFor(t, boardPath)
+
+	code, stdout, stderr := runCommand("dispatch", configPath, boardPath)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "another dispatch is running") {
+		t.Errorf("stderr = %q, want it to say another dispatch is running", stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want nothing", stdout)
+	}
+	if got := columnsOnBoard(t, boardPath)["post-1"]; got != "Write" {
+		t.Errorf("post-1 is in %q, want it left in Write", got)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(boardPath), "board.history.json")); err == nil {
+		t.Error("a refused run wrote a history file")
+	}
+}
+
+func TestDispatchDryRunIgnoresTheLock(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	holdLockFor(t, boardPath)
+
+	code, _, stderr := runCommand("dispatch", "--dry-run", configPath, boardPath)
+
+	if code != 0 {
+		t.Errorf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+}
+
+func TestDispatchReleasesTheLockAfterARun(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+
+	runCommand("dispatch", configPath, boardPath)
+
+	if _, err := os.Stat(filepath.Join(filepath.Dir(boardPath), "board.lock")); err == nil {
+		t.Error("the lock file is still there after the run")
+	}
+}
+
+func TestDispatchReleasesTheLockWhenTheRunFails(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, `not json`)
+
+	code, _, _ := runCommand("dispatch", configPath, boardPath)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(boardPath), "board.lock")); err == nil {
+		t.Error("the lock file is still there after a failed run")
 	}
 }
