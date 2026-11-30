@@ -4,20 +4,23 @@ package board
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+
+	"github.com/dequejosie/factory-stations/internal/atomicfile"
 )
 
 type Ticket struct {
 	ID      string `json:"id"`
 	Column  string `json:"column"`
-	Outcome string `json:"outcome"`
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // Outcome is empty until a person ends a human stage by setting it.
 type Board interface {
 	Tickets() []Ticket
 	// Move also clears the ticket's outcome, so a person's decision is used only once.
-	Move(ticketID, column string)
+	Move(ticketID, column string) error
 }
 
 type Memory struct {
@@ -32,14 +35,15 @@ func (m *Memory) Tickets() []Ticket {
 	return append([]Ticket(nil), m.tickets...)
 }
 
-func (m *Memory) Move(ticketID, column string) {
+func (m *Memory) Move(ticketID, column string) error {
 	for i := range m.tickets {
 		if m.tickets[i].ID == ticketID {
 			m.tickets[i].Column = column
 			m.tickets[i].Outcome = ""
-			return
+			return nil
 		}
 	}
+	return fmt.Errorf("ticket %q is not on the board", ticketID)
 }
 
 func (m *Memory) SetOutcome(ticketID, outcome string) {
@@ -63,4 +67,39 @@ func LoadTickets(path string) ([]Ticket, error) {
 		return nil, err
 	}
 	return file.Tickets, nil
+}
+
+// File is a board kept in a JSON file. Every move is saved at once, so a crash loses nothing.
+type File struct {
+	memory *Memory
+	path   string
+}
+
+func OpenFile(path string) (*File, error) {
+	tickets, err := LoadTickets(path)
+	if err != nil {
+		return nil, err
+	}
+	return &File{memory: NewMemory(tickets), path: path}, nil
+}
+
+func (f *File) Tickets() []Ticket {
+	return f.memory.Tickets()
+}
+
+func (f *File) Move(ticketID, column string) error {
+	if err := f.memory.Move(ticketID, column); err != nil {
+		return err
+	}
+	return f.save()
+}
+
+func (f *File) save() error {
+	data, err := json.MarshalIndent(struct {
+		Tickets []Ticket `json:"tickets"`
+	}{f.Tickets()}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(f.path, append(data, '\n'))
 }

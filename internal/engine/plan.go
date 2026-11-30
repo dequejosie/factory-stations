@@ -28,15 +28,15 @@ func (d DryRun) String() string {
 
 // Plan describes what a dispatch would do. It takes no Runner and no Board, so it cannot run or move anything.
 // The real outcome is only known after a stage runs, so each possible move is listed.
-func Plan(stages []config.Stage, tickets []board.Ticket) DryRun {
+func Plan(stages []config.Stage, tickets []board.Ticket, history History) DryRun {
 	plan := make(DryRun, 0, len(tickets))
 	for _, ticket := range tickets {
-		plan = append(plan, planTicket(stages, ticket))
+		plan = append(plan, planTicket(stages, ticket, history))
 	}
 	return plan
 }
 
-func planTicket(stages []config.Stage, ticket board.Ticket) PlannedTicket {
+func planTicket(stages []config.Stage, ticket board.Ticket, history History) PlannedTicket {
 	stage, found := stageInColumn(stages, ticket.Column)
 	if !found {
 		return PlannedTicket{
@@ -47,7 +47,7 @@ func planTicket(stages []config.Stage, ticket board.Ticket) PlannedTicket {
 	planned := PlannedTicket{Heading: fmt.Sprintf("%s in %q (stage %s, %s)", ticket.ID, ticket.Column, stage.ID, stage.Kind)}
 	switch role, _ := stage.Role(); role {
 	case config.WaitsForPerson:
-		planned.Details = plannedWait(stages, stage, ticket.Outcome)
+		planned.Details = plannedWait(stages, ticket, stage, history)
 	case config.Finishes:
 		planned.Details = []string{"finished"}
 	default:
@@ -56,39 +56,31 @@ func planTicket(stages []config.Stage, ticket board.Ticket) PlannedTicket {
 	return planned
 }
 
-// A person's outcome needs no run, so the dry run can give the one real answer using the same rules as Dispatch.
-// Counts start as in a fresh process: this would be the stage's first decision.
-func plannedWait(stages []config.Stage, stage config.Stage, outcome string) []string {
-	if outcome == "" {
+// A person's outcome needs no run, so the dry run can give the one real answer, in the line Dispatch reports.
+func plannedWait(stages []config.Stage, ticket board.Ticket, stage config.Stage, history History) []string {
+	if ticket.Outcome == "" {
 		return []string{"waits for a person"}
 	}
-	target, reason := chooseTarget(stage, Result{Outcome: outcome}, nil, runCounts{attempts: 1})
-	targetStage, found := stageByID(stages, target)
-	if !found {
-		return []string{fmt.Sprintf("person set outcome %q -> stays: %s", outcome, reason)}
-	}
-	line := fmt.Sprintf("person set outcome %q -> move to %q", outcome, targetStage.Column)
-	if reason != "" {
-		line += " (" + reason + ")"
-	}
-	return []string{line}
+	counts := history.clone().recordPersonDecision(ticket.ID, stage.ID)
+	decision := decide(stages, ticket, stage, Result{Outcome: ticket.Outcome}, nil, counts)
+	return []string{decision.String()}
 }
 
 func plannedRun(stages []config.Stage, stage config.Stage) []string {
 	details := []string{"would run: " + stage.Run}
-	for _, transition := range stage.Transitions {
-		details = append(details, fmt.Sprintf("if %s -> %s", transition.When, plannedMove(stages, transition.To)))
-	}
-	if stage.OnError != "" {
-		details = append(details, "on error -> "+plannedMove(stages, stage.OnError))
+	for _, exit := range stage.Exits() {
+		condition := "if"
+		if exit.IsFallback {
+			condition = "on"
+		}
+		details = append(details, fmt.Sprintf("%s %s -> %s", condition, exit.Label, plannedMove(stages, exit.To)))
 	}
 	return details
 }
 
 func plannedMove(stages []config.Stage, targetID string) string {
-	target, found := stageByID(stages, targetID)
-	if !found {
-		return fmt.Sprintf("move to unknown stage %q", targetID)
+	if _, found := stageByID(stages, targetID); !found {
+		return fmt.Sprintf("unknown stage %q", targetID)
 	}
-	return fmt.Sprintf("move to %q", target.Column)
+	return targetID
 }

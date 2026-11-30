@@ -3,8 +3,12 @@ package main
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dequejosie/factory-stations/internal/board"
+	"github.com/dequejosie/factory-stations/internal/engine"
 )
 
 func runCommand(args ...string) (exitCode int, stdout, stderr string) {
@@ -77,11 +81,11 @@ func TestDispatchDryRunPrintsDecisionsForTheExampleFactory(t *testing.T) {
 	}
 	for _, want := range []string{
 		"post-1 in \"Write\" (stage write, script)\n",
-		"  if outcome == 'succeeded' -> move to \"Review\"\n",
-		"  on error -> move to \"Needs attention\"\n",
+		"  if outcome == 'succeeded' -> review\n",
+		"  on error -> needs-attention\n",
 		"post-2 in \"Review\" (stage review, human)\n  waits for a person\n",
 		"post-3 in \"Published\" (stage published, done)\n  finished\n",
-		"post-5 in \"Review\" (stage review, human)\n  person set outcome \"changes-requested\" -> move to \"Write\"\n",
+		"post-5 in \"Review\" (stage review, human)\n  post-5: review -> write (outcome \"changes-requested\")\n",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout is missing %q:\n%s", want, stdout)
@@ -107,21 +111,159 @@ func TestDispatchDryRunChangesNothing(t *testing.T) {
 	}
 }
 
-func TestDispatchWithoutDryRunIsNotSupportedYet(t *testing.T) {
-	code, _, stderr := runCommand("dispatch", "../../examples/three-stage.json", "../../examples/three-stage.board.json")
-
-	if code != 2 {
-		t.Errorf("exit code = %d, want 2", code)
-	}
-	if !strings.Contains(stderr, "usage:") {
-		t.Errorf("stderr = %q, want a usage message", stderr)
-	}
-}
-
 func TestDispatchDryRunRefusesAnInvalidConfig(t *testing.T) {
 	code, _, _ := runCommand("dispatch", "--dry-run", "../../testdata/invalid/unknown-kind.json", "../../examples/three-stage.board.json")
 
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
+	}
+}
+
+func writeFile(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func copyOfExampleFactory(t *testing.T, boardJSON string) (configPath, boardPath string) {
+	t.Helper()
+	config, err := os.ReadFile("../../examples/three-stage.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	return writeFile(t, dir, "factory.json", string(config)), writeFile(t, dir, "board.json", boardJSON)
+}
+
+func columnsOnBoard(t *testing.T, boardPath string) map[string]string {
+	t.Helper()
+	tickets, err := board.LoadTickets(boardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns := map[string]string{}
+	for _, ticket := range tickets {
+		columns[ticket.ID] = ticket.Column
+	}
+	return columns
+}
+
+func TestDispatchRunsStagesMovesTicketsAndSavesTheBoardAndCounts(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, `{"tickets":[
+		{"id":"post-1","column":"Write"},
+		{"id":"post-2","column":"Review","outcome":"approved"},
+		{"id":"post-3","column":"Review"}]}`)
+
+	code, stdout, stderr := runCommand("dispatch", configPath, boardPath)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	for _, want := range []string{
+		`post-1: write -> review (outcome "succeeded")`,
+		`post-2: review -> published (outcome "approved")`,
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout is missing %q:\n%s", want, stdout)
+		}
+	}
+	columns := columnsOnBoard(t, boardPath)
+	if columns["post-1"] != "Review" || columns["post-2"] != "Published" || columns["post-3"] != "Review" {
+		t.Errorf("columns on the saved board = %v", columns)
+	}
+	history, err := engine.LoadHistory(filepath.Join(filepath.Dir(boardPath), "board.history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := history["post-1"]["write"].Attempts; got != 1 {
+		t.Errorf("saved attempts for post-1 in write = %d, want 1", got)
+	}
+}
+
+func TestDispatchUsesTheCountsSavedByTheRunBefore(t *testing.T) {
+	dir := t.TempDir()
+	configPath := writeFile(t, dir, "factory.json", `{"stages":[
+		{"id":"flaky","name":"Flaky","kind":"script","column":"Flaky",
+		 "run":"echo '{\"outcome\":\"failed\"}' > stage-result.json",
+		 "transitions":[
+		   {"when":"outcome == 'failed' && failuresInARow >= 3","to":"help"},
+		   {"when":"outcome == 'failed'","to":"flaky"}],
+		 "onError":"help"},
+		{"id":"help","name":"Help","kind":"human","column":"Help"}]}`)
+	boardPath := writeFile(t, dir, "board.json", `{"tickets":[{"id":"T-1","column":"Flaky"}]}`)
+
+	for run := 1; run <= 3; run++ {
+		if code, _, stderr := runCommand("dispatch", configPath, boardPath); code != 0 {
+			t.Fatalf("run %d: exit code = %d (stderr: %q)", run, code, stderr)
+		}
+	}
+
+	if got := columnsOnBoard(t, boardPath)["T-1"]; got != "Help" {
+		t.Errorf("T-1 is in %q after three separate runs that each failed, want Help", got)
+	}
+}
+
+func TestDispatchSaysWhenThereIsNothingToDo(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, `{"tickets":[{"id":"post-3","column":"Review"}]}`)
+
+	code, stdout, _ := runCommand("dispatch", configPath, boardPath)
+
+	if code != 0 || !strings.Contains(stdout, "nothing to do") {
+		t.Errorf("exit code = %d, stdout = %q, want 0 and %q", code, stdout, "nothing to do")
+	}
+}
+
+func TestDispatchRefusesAnInvalidConfigAndTouchesNothing(t *testing.T) {
+	dir := t.TempDir()
+	configPath := writeFile(t, dir, "factory.json", `{"stages":[]}`)
+	boardPath := writeFile(t, dir, "board.json", `{"tickets":[{"id":"T-1","column":"Write"}]}`)
+
+	code, _, _ := runCommand("dispatch", configPath, boardPath)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "board.history.json")); err == nil {
+		t.Error("a history file was written for an invalid config")
+	}
+}
+
+func TestDispatchFailsForAMissingBoardFile(t *testing.T) {
+	configPath, _ := copyOfExampleFactory(t, `{"tickets":[]}`)
+
+	code, _, _ := runCommand("dispatch", configPath, filepath.Join(t.TempDir(), "none.json"))
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1", code)
+	}
+}
+
+func TestDryRunWritesNoHistoryFile(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, `{"tickets":[{"id":"post-1","column":"Write"}]}`)
+
+	runCommand("dispatch", "--dry-run", configPath, boardPath)
+
+	if _, err := os.Stat(filepath.Join(filepath.Dir(boardPath), "board.history.json")); err == nil {
+		t.Error("a dry run wrote a history file")
+	}
+}
+
+func TestDryRunUsesTheSavedCounts(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, `{"tickets":[{"id":"post-1","column":"Review","outcome":"approved"}]}`)
+	config, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	needsThirdAttempt := strings.Replace(string(config), "outcome == 'approved'", "outcome == 'approved' && attempts >= 3", 1)
+	writeFile(t, filepath.Dir(configPath), "factory.json", needsThirdAttempt)
+	writeFile(t, filepath.Dir(boardPath), "board.history.json", `{"post-1":{"review":{"attempts":2,"failuresInARow":0}}}`)
+
+	_, stdout, _ := runCommand("dispatch", "--dry-run", configPath, boardPath)
+
+	if !strings.Contains(stdout, "post-1: review -> published") {
+		t.Errorf("dry run ignored the saved counts:\n%s", stdout)
 	}
 }

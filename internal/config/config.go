@@ -1,8 +1,11 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
+
+	"github.com/dequejosie/factory-stations/internal/expr"
 )
 
 type Kind string
@@ -21,6 +24,23 @@ type Transition struct {
 	To   string `json:"to"`
 }
 
+// The variables a transition's `when` may use. The engine fills them in when it evaluates a condition.
+const (
+	VarOutcome        = "outcome"
+	VarAttempts       = "attempts"
+	VarFailuresInARow = "failuresInARow"
+)
+
+var conditionVariables = expr.Schema{
+	VarOutcome:        expr.TextType,
+	VarAttempts:       expr.NumberType,
+	VarFailuresInARow: expr.NumberType,
+}
+
+func (t Transition) Condition() (expr.Expr, error) {
+	return expr.Parse(t.When, conditionVariables)
+}
+
 type Stage struct {
 	ID          string                     `json:"id"`
 	Name        string                     `json:"name"`
@@ -37,6 +57,27 @@ type Stage struct {
 	Settings    map[string]json.RawMessage `json:"settings"`
 }
 
+type Exit struct {
+	Label      string
+	To         string
+	IsFallback bool
+}
+
+// Exits lists every stage a ticket can go to from here: transitions in order, then onError, then onTimeout.
+func (s Stage) Exits() []Exit {
+	exits := make([]Exit, 0, len(s.Transitions)+2)
+	for _, transition := range s.Transitions {
+		exits = append(exits, Exit{Label: transition.When, To: transition.To})
+	}
+	if s.OnError != "" {
+		exits = append(exits, Exit{Label: "error", To: s.OnError, IsFallback: true})
+	}
+	if s.OnTimeout != "" {
+		exits = append(exits, Exit{Label: "timeout", To: s.OnTimeout, IsFallback: true})
+	}
+	return exits
+}
+
 func Load(path string) ([]Stage, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -46,7 +87,9 @@ func Load(path string) ([]Stage, error) {
 	var file struct {
 		Stages []Stage `json:"stages"`
 	}
-	if err := json.Unmarshal(data, &file); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil {
 		return nil, err
 	}
 	if err := Validate(file.Stages); err != nil {

@@ -16,10 +16,10 @@ func TestPlanDescribesWhatEachTicketWouldDo(t *testing.T) {
 		{ID: "T-4", Column: "Mystery"},
 	}
 
-	got := Plan(testStages(), tickets).String()
+	got := Plan(testStages(), tickets, History{}).String()
 
 	for _, want := range []string{
-		"T-1 in \"Draft\" (stage draft, script)\n  would run: write\n  if outcome == 'succeeded' -> move to \"Review\"\n  on error -> move to \"Needs attention\"\n",
+		"T-1 in \"Draft\" (stage draft, script)\n  would run: write\n  if outcome == 'succeeded' -> review\n  on error -> needs-attention\n",
 		"T-2 in \"Review\" (stage review, human)\n  waits for a person\n",
 		"T-3 in \"Done\" (stage done, done)\n  finished\n",
 		"T-4 in \"Mystery\"\n  no stage uses this column\n",
@@ -39,15 +39,76 @@ func TestPlanShowsWhatAPersonsOutcomeWouldDo(t *testing.T) {
 	}
 	stages[2].Transitions = []config.Transition{{When: "outcome == 'retry'", To: "draft"}}
 
-	got := Plan(stages, tickets).String()
+	got := Plan(stages, tickets, History{}).String()
 
 	for _, want := range []string{
-		"T-1 in \"Review\" (stage review, human)\n  person set outcome \"approved\" -> move to \"Done\"\n",
-		"T-2 in \"Review\" (stage review, human)\n  person set outcome \"maybe\" -> stays: no transition matches outcome \"maybe\" (stage has no onError, so the ticket stays)\n",
-		"T-3 in \"Needs attention\" (stage needs-attention, human)\n  person set outcome \"retry\" -> move to \"Draft\"\n",
+		"T-1 in \"Review\" (stage review, human)\n  T-1: review -> done (outcome \"approved\")\n",
+		"T-2 in \"Review\" (stage review, human)\n  T-2: stays in review (outcome \"maybe\"): no transition matches outcome \"maybe\" (stage has no onError, so the ticket stays)\n",
+		"T-3 in \"Needs attention\" (stage needs-attention, human)\n  T-3: needs-attention -> draft (outcome \"retry\")\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("plan is missing:\n%s\nfull plan:\n%s", want, got)
 		}
+	}
+}
+
+func TestPlanUsesSavedCountsForAPersonsOutcome(t *testing.T) {
+	stages := testStages()
+	stages[1].Transitions = []config.Transition{{When: "outcome == 'retry' && attempts >= 3", To: "done"}}
+	tickets := []board.Ticket{{ID: "T-1", Column: "Review", Outcome: "retry"}}
+	history := History{"T-1": {"review": Counts{Attempts: 2}}}
+
+	got := Plan(stages, tickets, history).String()
+
+	want := "T-1: review -> done (outcome \"retry\")\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("plan is missing:\n%s\nfull plan:\n%s", want, got)
+	}
+}
+
+func TestPlanShowsTheOnTimeoutMove(t *testing.T) {
+	stages := testStages()
+	stages[0].OnTimeout = "needs-attention"
+
+	got := Plan(stages, []board.Ticket{{ID: "T-1", Column: "Draft"}}, History{}).String()
+
+	want := "  on timeout -> needs-attention\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("plan is missing:\n%s\nfull plan:\n%s", want, got)
+	}
+}
+
+func TestPlanPrintsTheSameLineDispatchReportsForAPersonsOutcome(t *testing.T) {
+	tickets := []board.Ticket{
+		{ID: "T-1", Column: "Review", Outcome: "approved"},
+		{ID: "T-2", Column: "Review", Outcome: "maybe"},
+	}
+	plan := Plan(testStages(), tickets, History{}).String()
+	neverRuns := RunnerFunc(func(RunRequest) (Result, error) {
+		t.Error("a person's outcome must not run a stage")
+		return Result{}, nil
+	})
+
+	decisions := New(testStages(), board.NewMemory(tickets), neverRuns).Dispatch()
+
+	for _, decision := range decisions {
+		if !strings.Contains(plan, decision.String()) {
+			t.Errorf("plan does not contain the line Dispatch reports:\n%s\nfull plan:\n%s", decision, plan)
+		}
+	}
+	if len(decisions) != 2 {
+		t.Errorf("got %d decisions, want 2", len(decisions))
+	}
+}
+
+func TestPlanSaysWhyWhenAPersonsOutcomePointsAtAMissingStage(t *testing.T) {
+	stages := testStages()
+	stages[1].Transitions = []config.Transition{{When: "outcome == 'approved'", To: "nowhere"}}
+
+	got := Plan(stages, []board.Ticket{{ID: "T-1", Column: "Review", Outcome: "approved"}}, History{}).String()
+
+	want := "T-1: stays in review (outcome \"approved\"): unknown stage \"nowhere\"\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("plan is missing:\n%s\nfull plan:\n%s", want, got)
 	}
 }

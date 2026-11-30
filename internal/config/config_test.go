@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,6 +43,7 @@ func TestLoadRejectsInvalidConfigs(t *testing.T) {
 		{"condition that does not parse", "bad-condition.json", `stage "gate", transition 1: invalid condition`},
 		{"duplicate column", "duplicate-column.json", `stage "help": column "Gate" is already used by stage "gate"`},
 		{"no stages", "no-stages.json", `no stages`},
+		{"misspelled key", "unknown-key.json", `unknown field "transitons"`},
 	}
 
 	for _, tt := range tests {
@@ -66,5 +68,40 @@ func TestLoadReportsEveryError(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("got error %q, want it to also contain %q", err, want)
 		}
+	}
+}
+
+func TestExitsListTransitionsThenErrorThenTimeout(t *testing.T) {
+	stage := Stage{
+		Transitions: []Transition{{When: "outcome == 'a'", To: "x"}, {When: "outcome == 'b'", To: "y"}},
+		OnError:     "e",
+		OnTimeout:   "t",
+	}
+
+	got := stage.Exits()
+
+	want := []Exit{
+		{Label: "outcome == 'a'", To: "x"},
+		{Label: "outcome == 'b'", To: "y"},
+		{Label: "error", To: "e", IsFallback: true},
+		{Label: "timeout", To: "t", IsFallback: true},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Exits() = %+v, want %+v", got, want)
+	}
+}
+
+func TestExitsSkipsFallbacksThatAreNotSet(t *testing.T) {
+	if got := (Stage{}).Exits(); len(got) != 0 {
+		t.Errorf("Exits() = %+v, want none", got)
+	}
+}
+
+func TestTransitionConditionKnowsTheVariablesAWhenMayUse(t *testing.T) {
+	if _, err := (Transition{When: "outcome == 'failed' && failuresInARow >= attempts"}).Condition(); err != nil {
+		t.Errorf("Condition() = %v, want no error", err)
+	}
+	if _, err := (Transition{When: "priority > 1"}).Condition(); err == nil {
+		t.Error("Condition() accepted a variable no stage result provides")
 	}
 }

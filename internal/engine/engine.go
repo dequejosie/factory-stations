@@ -13,20 +13,26 @@ import (
 const failedOutcome = "failed"
 
 type Result struct {
-	Outcome string   `json:"outcome"`
-	Reason  string   `json:"reason"`
-	Links   []string `json:"links"`
-	Cost    float64  `json:"cost"`
+	Outcome string
+	Reason  string
+	Links   []string
+	Cost    float64
+}
+
+// RunRequest is everything a Runner is given. Adding a field here does not break existing runners.
+type RunRequest struct {
+	Stage    config.Stage
+	TicketID string
 }
 
 type Runner interface {
-	Run(stage config.Stage, ticketID string) (Result, error)
+	Run(request RunRequest) (Result, error)
 }
 
-type RunnerFunc func(stage config.Stage, ticketID string) (Result, error)
+type RunnerFunc func(request RunRequest) (Result, error)
 
-func (f RunnerFunc) Run(stage config.Stage, ticketID string) (Result, error) {
-	return f(stage, ticketID)
+func (f RunnerFunc) Run(request RunRequest) (Result, error) {
+	return f(request)
 }
 
 // Decision is what one dispatch did with one ticket. An empty To means the ticket was not moved, and Reason says why.
@@ -38,25 +44,42 @@ type Decision struct {
 	Reason   string
 }
 
-type runKey struct {
-	ticketID string
-	stageID  string
-}
-
-type runCounts struct {
-	attempts       int
-	failuresInARow int
+func (d Decision) String() string {
+	where := "stays"
+	switch {
+	case d.To != "":
+		where = d.From + " -> " + d.To
+	case d.From != "":
+		where = "stays in " + d.From
+	}
+	line := d.TicketID + ": " + where
+	if d.Outcome != "" {
+		line += fmt.Sprintf(" (outcome %q)", d.Outcome)
+	}
+	if d.Reason != "" {
+		line += ": " + d.Reason
+	}
+	return line
 }
 
 type Engine struct {
-	stages []config.Stage
-	board  board.Board
-	runner Runner
-	counts map[runKey]runCounts
+	stages  []config.Stage
+	board   board.Board
+	runner  Runner
+	history History
 }
 
 func New(stages []config.Stage, b board.Board, runner Runner) *Engine {
-	return &Engine{stages: stages, board: b, runner: runner, counts: map[runKey]runCounts{}}
+	return &Engine{stages: stages, board: b, runner: runner, history: History{}}
+}
+
+// History returns a copy of the counts, so they can be saved and given to a later engine with Restore.
+func (e *Engine) History() History {
+	return e.history.clone()
+}
+
+func (e *Engine) Restore(history History) {
+	e.history = history.clone()
 }
 
 func (e *Engine) Dispatch() []Decision {
@@ -80,65 +103,59 @@ func (e *Engine) Dispatch() []Decision {
 }
 
 func (e *Engine) runStage(ticket board.Ticket, stage config.Stage) Decision {
-	result, runErr := e.runner.Run(stage, ticket.ID)
-	counts := e.recordRun(runKey{ticket.ID, stage.ID}, runErr != nil || result.Outcome == failedOutcome)
+	result, runErr := e.runner.Run(RunRequest{Stage: stage, TicketID: ticket.ID})
+	counts := e.history.record(ticket.ID, stage.ID, runErr != nil || result.Outcome == failedOutcome)
 	return e.route(ticket, stage, result, runErr, counts)
 }
 
-// resumeAfterPerson treats a person's outcome like a stage result. It also gives every stage of the ticket
-// its failed tries back, because the person has stepped in to fix what was failing.
+// resumeAfterPerson treats a person's outcome like a stage result.
 func (e *Engine) resumeAfterPerson(ticket board.Ticket, stage config.Stage) Decision {
-	counts := e.recordRun(runKey{ticket.ID, stage.ID}, false)
-	e.forgetFailures(ticket.ID)
+	counts := e.history.recordPersonDecision(ticket.ID, stage.ID)
 	return e.route(ticket, stage, Result{Outcome: ticket.Outcome}, nil, counts)
 }
 
-func (e *Engine) route(ticket board.Ticket, stage config.Stage, result Result, runErr error, counts runCounts) Decision {
-	target, reason := chooseTarget(stage, result, runErr, counts)
-	decision := Decision{TicketID: ticket.ID, From: stage.ID, Outcome: result.Outcome, Reason: reason}
-
-	targetStage, found := stageByID(e.stages, target)
-	if !found {
-		if target != "" {
-			decision.Reason = fmt.Sprintf("unknown stage %q", target)
-		}
+func (e *Engine) route(ticket board.Ticket, stage config.Stage, result Result, runErr error, counts Counts) Decision {
+	decision := decide(e.stages, ticket, stage, result, runErr, counts)
+	if decision.To == "" {
 		return decision
 	}
-	e.board.Move(ticket.ID, targetStage.Column)
+	targetStage, _ := stageByID(e.stages, decision.To)
+	if err := e.board.Move(ticket.ID, targetStage.Column); err != nil {
+		decision.To = ""
+		decision.Reason = fmt.Sprintf("could not move to %q: %v", targetStage.Column, err)
+	}
+	return decision
+}
+
+// decide says where a ticket would go. It moves nothing, so the dry run can use it too.
+func decide(stages []config.Stage, ticket board.Ticket, stage config.Stage, result Result, runErr error, counts Counts) Decision {
+	target, reason := chooseTarget(stage, result, runErr, counts)
+	decision := Decision{TicketID: ticket.ID, From: stage.ID, Outcome: result.Outcome, Reason: reason}
+	if target == "" {
+		return decision
+	}
+	targetStage, found := stageByID(stages, target)
+	if !found {
+		decision.Reason = fmt.Sprintf("unknown stage %q", target)
+		return decision
+	}
 	decision.To = targetStage.ID
 	return decision
 }
 
-func (e *Engine) forgetFailures(ticketID string) {
-	for key, counts := range e.counts {
-		if key.ticketID == ticketID {
-			counts.failuresInARow = 0
-			e.counts[key] = counts
-		}
-	}
-}
-
-func (e *Engine) recordRun(key runKey, failed bool) runCounts {
-	counts := e.counts[key]
-	counts.attempts++
-	if failed {
-		counts.failuresInARow++
-	} else {
-		counts.failuresInARow = 0
-	}
-	e.counts[key] = counts
-	return counts
-}
-
 // chooseTarget returns the stage to move to, or "" with a reason when the ticket must stay put.
 // The reason is also set when the target is the onError stage, so a person can see why.
-func chooseTarget(stage config.Stage, result Result, runErr error, counts runCounts) (target, reason string) {
+func chooseTarget(stage config.Stage, result Result, runErr error, counts Counts) (target, reason string) {
 	if runErr != nil {
 		return onErrorTarget(stage, runErr.Error())
 	}
-	env := expr.Env{Outcome: result.Outcome, Attempts: counts.attempts, FailuresInARow: counts.failuresInARow}
+	env := expr.Env{
+		config.VarOutcome:        expr.Text(result.Outcome),
+		config.VarAttempts:       expr.Number(counts.Attempts),
+		config.VarFailuresInARow: expr.Number(counts.FailuresInARow),
+	}
 	for _, transition := range stage.Transitions {
-		condition, err := expr.Parse(transition.When)
+		condition, err := transition.Condition()
 		if err != nil {
 			return onErrorTarget(stage, fmt.Sprintf("invalid condition %q: %v", transition.When, err))
 		}

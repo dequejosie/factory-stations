@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
 	"github.com/dequejosie/factory-stations/internal/graph"
+	"github.com/dequejosie/factory-stations/internal/shellrunner"
 )
 
 const (
@@ -17,7 +19,7 @@ const (
 	exitUsageError = 2
 	usage          = `usage: stations validate <config-file>
        stations graph <config-file>
-       stations dispatch --dry-run <config-file> <board-file>`
+       stations dispatch [--dry-run] <config-file> <board-file>`
 )
 
 func main() {
@@ -33,6 +35,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) == 4 && args[0] == "dispatch" && args[1] == "--dry-run" {
 		return dryRunDispatch(args[2], args[3], stdout, stderr)
+	}
+	if len(args) == 3 && args[0] == "dispatch" {
+		return dispatch(args[1], args[2], stdout, stderr)
 	}
 	fmt.Fprintln(stderr, usage)
 	return exitUsageError
@@ -68,6 +73,50 @@ func dryRunDispatch(configPath, boardPath string, stdout, stderr io.Writer) int 
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	fmt.Fprint(stdout, engine.Plan(stages, tickets))
+	history, err := engine.LoadHistory(historyPathFor(boardPath))
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	fmt.Fprint(stdout, engine.Plan(stages, tickets, history))
 	return exitOK
+}
+
+func dispatch(configPath, boardPath string, stdout, stderr io.Writer) int {
+	stages, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	fileBoard, err := board.OpenFile(boardPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	historyPath := historyPathFor(boardPath)
+	history, err := engine.LoadHistory(historyPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+
+	e := engine.New(stages, fileBoard, shellrunner.Runner{})
+	e.Restore(history)
+	decisions := e.Dispatch()
+	for _, decision := range decisions {
+		fmt.Fprintln(stdout, decision)
+	}
+	if len(decisions) == 0 {
+		fmt.Fprintln(stdout, "nothing to do")
+	}
+
+	if err := e.History().Save(historyPath); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	return exitOK
+}
+
+func historyPathFor(boardPath string) string {
+	return strings.TrimSuffix(boardPath, ".json") + ".history.json"
 }

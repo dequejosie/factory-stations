@@ -9,11 +9,12 @@ import (
 	"unicode"
 )
 
-type Env struct {
-	Outcome        string
-	Attempts       int
-	FailuresInARow int
-}
+// Schema names the variables a condition may use and the type of each. The caller owns it, so the language
+// knows nothing about what the variables mean.
+type Schema map[string]Type
+
+// Env holds the value of each variable at the moment a condition is evaluated.
+type Env map[string]Value
 
 type Expr struct {
 	root condition
@@ -23,34 +24,32 @@ func (e Expr) Eval(env Env) bool {
 	return e.root.holds(env)
 }
 
-type valueType int
+type Type int
 
 const (
-	textType valueType = iota
-	numberType
+	TextType Type = iota
+	NumberType
 )
 
-func (t valueType) String() string {
-	if t == textType {
+func (t Type) String() string {
+	if t == TextType {
 		return "text"
 	}
 	return "number"
 }
 
-type value struct {
+type Value struct {
 	text   string
 	number int
 }
 
-type operand struct {
-	typ  valueType
-	read func(Env) value
-}
+func Text(text string) Value { return Value{text: text} }
 
-var variables = map[string]operand{
-	"outcome":        {textType, func(e Env) value { return value{text: e.Outcome} }},
-	"attempts":       {numberType, func(e Env) value { return value{number: e.Attempts} }},
-	"failuresInARow": {numberType, func(e Env) value { return value{number: e.FailuresInARow} }},
+func Number(number int) Value { return Value{number: number} }
+
+type operand struct {
+	typ  Type
+	read func(Env) Value
 }
 
 type condition interface {
@@ -70,7 +69,7 @@ func (c both) holds(env Env) bool   { return c.left.holds(env) && c.right.holds(
 func (c comparison) holds(env Env) bool {
 	left, right := c.left.read(env), c.right.read(env)
 	var order int
-	if c.left.typ == textType {
+	if c.left.typ == TextType {
 		order = strings.Compare(left.text, right.text)
 	} else {
 		order = left.number - right.number
@@ -91,7 +90,7 @@ func (c comparison) holds(env Env) bool {
 	}
 }
 
-func Parse(src string) (Expr, error) {
+func Parse(src string, schema Schema) (Expr, error) {
 	if strings.TrimSpace(src) == "" {
 		return Expr{}, fmt.Errorf("empty condition")
 	}
@@ -99,7 +98,7 @@ func Parse(src string) (Expr, error) {
 	if err != nil {
 		return Expr{}, err
 	}
-	p := &parser{tokens: tokens}
+	p := &parser{tokens: tokens, schema: schema}
 	root, err := p.parseEither()
 	if err != nil {
 		return Expr{}, err
@@ -185,6 +184,7 @@ func twoRuneSymbol(runes []rune, i int) string {
 type parser struct {
 	tokens []token
 	pos    int
+	schema Schema
 }
 
 func (p *parser) peek() (token, bool) {
@@ -275,7 +275,7 @@ func (p *parser) parseComparison() (condition, error) {
 		return nil, fmt.Errorf("cannot compare %s with %s", left.typ, right.typ)
 	}
 	isEquality := opToken.text == "==" || opToken.text == "!="
-	if left.typ == textType && !isEquality {
+	if left.typ == TextType && !isEquality {
 		return nil, fmt.Errorf("%q needs numbers, not text", opToken.text)
 	}
 	return comparison{op: opToken.text, left: left, right: right}, nil
@@ -299,21 +299,22 @@ func (p *parser) parseOperand() (operand, error) {
 	}
 	switch tok.kind {
 	case textToken:
-		literal := value{text: tok.text}
-		return operand{textType, func(Env) value { return literal }}, nil
+		literal := Value{text: tok.text}
+		return operand{TextType, func(Env) Value { return literal }}, nil
 	case numberToken:
 		n, err := strconv.Atoi(tok.text)
 		if err != nil {
 			return operand{}, fmt.Errorf("number %q is too large", tok.text)
 		}
-		literal := value{number: n}
-		return operand{numberType, func(Env) value { return literal }}, nil
+		literal := Value{number: n}
+		return operand{NumberType, func(Env) Value { return literal }}, nil
 	case nameToken:
-		variable, ok := variables[tok.text]
+		typ, ok := p.schema[tok.text]
 		if !ok {
 			return operand{}, fmt.Errorf("unknown name %q", tok.text)
 		}
-		return variable, nil
+		name := tok.text
+		return operand{typ, func(env Env) Value { return env[name] }}, nil
 	default:
 		return operand{}, fmt.Errorf("unexpected %q", tok.text)
 	}

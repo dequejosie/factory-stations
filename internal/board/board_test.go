@@ -3,6 +3,7 @@ package board
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,11 +18,14 @@ func TestMemoryBoardMovesATicketToAColumn(t *testing.T) {
 	}
 }
 
-func TestMemoryBoardIgnoresMovesOfUnknownTickets(t *testing.T) {
+func TestMemoryBoardRefusesToMoveAnUnknownTicket(t *testing.T) {
 	b := NewMemory([]Ticket{{ID: "T-1", Column: "Draft"}})
 
-	b.Move("T-9", "Review")
+	err := b.Move("T-9", "Review")
 
+	if err == nil {
+		t.Error("Move() of an unknown ticket returned no error")
+	}
 	if got := b.Tickets(); len(got) != 1 || got[0].Column != "Draft" {
 		t.Errorf("Tickets() = %+v, want T-1 still in Draft", got)
 	}
@@ -78,5 +82,120 @@ func TestLoadTicketsReadsAPersonsOutcome(t *testing.T) {
 	}
 	if tickets[0].Outcome != "approved" {
 		t.Errorf("Outcome = %q, want approved", tickets[0].Outcome)
+	}
+}
+
+func writeBoardFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "board.json")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestFileBoardSavesEveryMoveToDisk(t *testing.T) {
+	path := writeBoardFile(t, `{"tickets":[{"id":"T-1","column":"Review","outcome":"approved"},{"id":"T-2","column":"Draft"}]}`)
+	b, err := OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Move("T-1", "Done"); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := LoadTickets(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Ticket{{ID: "T-1", Column: "Done"}, {ID: "T-2", Column: "Draft"}}
+	if len(reopened) != 2 || reopened[0] != want[0] || reopened[1] != want[1] {
+		t.Errorf("file holds %+v, want %+v", reopened, want)
+	}
+}
+
+func TestFileBoardLeavesNoTemporaryFilesBehind(t *testing.T) {
+	path := writeBoardFile(t, `{"tickets":[{"id":"T-1","column":"Draft"}]}`)
+	b, err := OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Move("T-1", "Review"); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("folder holds %d files, want only the board file", len(entries))
+	}
+}
+
+func TestFileBoardRefusesToMoveAnUnknownTicketAndLeavesTheFileAlone(t *testing.T) {
+	content := `{"tickets":[{"id":"T-1","column":"Draft"}]}`
+	path := writeBoardFile(t, content)
+	b, err := OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Move("T-9", "Review"); err == nil {
+		t.Error("Move() of an unknown ticket returned no error")
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != content {
+		t.Errorf("file changed to %q", after)
+	}
+}
+
+func TestOpenFileFailsForAMissingFile(t *testing.T) {
+	if _, err := OpenFile(filepath.Join(t.TempDir(), "nope.json")); err == nil {
+		t.Error("OpenFile() of a missing file returned no error")
+	}
+}
+
+func TestFileBoardDoesNotWriteEmptyOutcomes(t *testing.T) {
+	path := writeBoardFile(t, `{"tickets":[{"id":"T-1","column":"Draft"}]}`)
+	b, err := OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Move("T-1", "Review"); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(saved), "outcome") {
+		t.Errorf("saved board mentions an outcome nobody set:\n%s", saved)
+	}
+}
+
+func TestFileBoardOffersNoWayToChangeATicketWithoutSaving(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.json")
+	if err := os.WriteFile(path, []byte(`{"tickets":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fileBoard, err := OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type outcomeSetter interface {
+		SetOutcome(ticketID, outcome string)
+	}
+	if _, unsaved := any(fileBoard).(outcomeSetter); unsaved {
+		t.Error("File has SetOutcome, which would change a ticket without saving it")
 	}
 }

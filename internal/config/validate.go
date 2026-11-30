@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-
-	"github.com/dequejosie/factory-stations/internal/expr"
 )
 
 // Validate reports every problem it finds, one per line, so a person can fix them in one pass.
@@ -67,7 +65,7 @@ func (v *validator) checkStage(stage Stage) {
 	}
 
 	for i, transition := range stage.Transitions {
-		if _, err := expr.Parse(transition.When); err != nil {
+		if _, err := transition.Condition(); err != nil {
 			v.addf("stage %q, transition %d: invalid condition: %v", stage.ID, i+1, err)
 		}
 		if _, known := v.byID[transition.To]; !known {
@@ -152,15 +150,11 @@ func (v *validator) stagesLeadingToHuman() map[string]bool {
 }
 
 func (v *validator) targets(stageID string) []string {
-	stage := v.byID[stageID]
 	var ids []string
-	for _, transition := range stage.Transitions {
-		ids = append(ids, transition.To)
-	}
-	for _, fallback := range []string{stage.OnError, stage.OnTimeout} {
-		if fallback != "" {
-			ids = append(ids, fallback)
+	for _, exit := range v.byID[stageID].Exits() {
+		if _, known := v.byID[exit.To]; known {
+			ids = append(ids, exit.To)
 		}
 	}
-	return slices.DeleteFunc(ids, func(id string) bool { _, known := v.byID[id]; return !known })
+	return ids
 }

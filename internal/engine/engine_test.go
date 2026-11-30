@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dequejosie/factory-stations/internal/board"
@@ -25,7 +26,7 @@ func testStages() []config.Stage {
 }
 
 func reporting(outcome string) Runner {
-	return RunnerFunc(func(config.Stage, string) (Result, error) {
+	return RunnerFunc(func(RunRequest) (Result, error) {
 		return Result{Outcome: outcome}, nil
 	})
 }
@@ -55,9 +56,9 @@ func columnOf(t *testing.T, b board.Board, ticketID string) string {
 func TestDispatchRunsTheStageCommandAndMovesTheTicketOnSuccess(t *testing.T) {
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
 	var ranStages, ranTickets []string
-	runner := RunnerFunc(func(stage config.Stage, ticketID string) (Result, error) {
-		ranStages = append(ranStages, stage.ID)
-		ranTickets = append(ranTickets, ticketID)
+	runner := RunnerFunc(func(request RunRequest) (Result, error) {
+		ranStages = append(ranStages, request.Stage.ID)
+		ranTickets = append(ranTickets, request.TicketID)
 		return Result{Outcome: "succeeded"}, nil
 	})
 
@@ -105,7 +106,7 @@ func TestDispatchSendsTheTicketToOnErrorWhenNoTransitionMatches(t *testing.T) {
 
 func TestDispatchSendsTheTicketToOnErrorWhenTheRunnerFails(t *testing.T) {
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
-	failing := RunnerFunc(func(config.Stage, string) (Result, error) {
+	failing := RunnerFunc(func(RunRequest) (Result, error) {
 		return Result{}, errors.New("exit status 1")
 	})
 
@@ -136,7 +137,7 @@ func TestDispatchLeavesTheTicketAloneWhenThereIsNoOnError(t *testing.T) {
 
 func TestDispatchSkipsHumanAndDoneStages(t *testing.T) {
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Review"}, {ID: "T-2", Column: "Done"}})
-	runner := RunnerFunc(func(config.Stage, string) (Result, error) {
+	runner := RunnerFunc(func(RunRequest) (Result, error) {
 		t.Error("runner was called for a ticket that waits for a person or is finished")
 		return Result{}, nil
 	})
@@ -175,9 +176,9 @@ func TestDispatchCountsAttemptsAndFailuresInARowPerTicketPerStage(t *testing.T) 
 		"T-2": {"failed", "succeeded", "succeeded", "succeeded"},
 	}
 	seen := map[string]int{}
-	runner := RunnerFunc(func(_ config.Stage, ticketID string) (Result, error) {
-		outcome := outcomes[ticketID][seen[ticketID]]
-		seen[ticketID]++
+	runner := RunnerFunc(func(request RunRequest) (Result, error) {
+		outcome := outcomes[request.TicketID][seen[request.TicketID]]
+		seen[request.TicketID]++
 		return Result{Outcome: outcome}, nil
 	})
 	e := New(stages, b, runner)
@@ -199,9 +200,9 @@ type movesRecorder struct {
 	moves []string
 }
 
-func (r *movesRecorder) Move(ticketID, column string) {
+func (r *movesRecorder) Move(ticketID, column string) error {
 	r.moves = append(r.moves, ticketID+"->"+column)
-	r.Memory.Move(ticketID, column)
+	return r.Memory.Move(ticketID, column)
 }
 
 func TestOnlyTheEngineMovesTickets(t *testing.T) {
@@ -221,7 +222,7 @@ func TestDispatchRunsOnlyTheKindsThatRunByThemselves(t *testing.T) {
 			stages := []config.Stage{{ID: "only", Kind: kind, Column: "Only", Run: "x", Skills: []string{"x"}}}
 			b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Only"}})
 			ran := false
-			runner := RunnerFunc(func(config.Stage, string) (Result, error) {
+			runner := RunnerFunc(func(RunRequest) (Result, error) {
 				ran = true
 				return Result{Outcome: "succeeded"}, nil
 			})
@@ -236,7 +237,7 @@ func TestDispatchRunsOnlyTheKindsThatRunByThemselves(t *testing.T) {
 }
 
 func neverRuns(t *testing.T) Runner {
-	return RunnerFunc(func(config.Stage, string) (Result, error) {
+	return RunnerFunc(func(RunRequest) (Result, error) {
 		t.Error("runner was called for a human stage")
 		return Result{}, nil
 	})
@@ -333,5 +334,90 @@ func TestAPersonsDecisionGivesTheStageItsTriesBack(t *testing.T) {
 
 	if got := columnOf(t, b, "T-1"); got != "Draft" {
 		t.Errorf("T-1 is in %q after one new failure, want Draft (a person's fix resets the failure count)", got)
+	}
+}
+
+type boardThatCannotMove struct {
+	*board.Memory
+	stuckTicket string
+}
+
+func (b boardThatCannotMove) Move(ticketID, column string) error {
+	if ticketID == b.stuckTicket {
+		return errors.New("disk is full")
+	}
+	return b.Memory.Move(ticketID, column)
+}
+
+func TestDispatchReportsAFailedMoveAndCarriesOn(t *testing.T) {
+	b := boardThatCannotMove{
+		Memory:      board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}, {ID: "T-2", Column: "Draft"}}),
+		stuckTicket: "T-1",
+	}
+
+	decisions := New(testStages(), b, reporting("succeeded")).Dispatch()
+
+	if decisions[0].To != "" || !strings.Contains(decisions[0].Reason, "disk is full") {
+		t.Errorf("T-1 decision = %+v, want no move and the board's error as the reason", decisions[0])
+	}
+	if got := columnOf(t, b, "T-2"); got != "Review" {
+		t.Errorf("T-2 is in %q, want Review (one failed move must not stop the others)", got)
+	}
+}
+
+func TestCountsSavedFromOneEngineAreUsedByTheNext(t *testing.T) {
+	stages := testStages()
+	stages[0].Transitions = []config.Transition{
+		{When: "outcome == 'failed' && failuresInARow >= 3", To: "needs-attention"},
+		{When: "outcome == 'failed'", To: "draft"},
+	}
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+	first := New(stages, b, reporting("failed"))
+	first.Dispatch()
+	first.Dispatch()
+
+	second := New(stages, b, reporting("failed"))
+	second.Restore(first.History())
+	second.Dispatch()
+
+	if got := columnOf(t, b, "T-1"); got != "Needs attention" {
+		t.Errorf("T-1 is in %q, want Needs attention on the third failure in a row across two engines", got)
+	}
+}
+
+func TestHistoryReturnedByAnEngineIsACopy(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+	e := New(testStages(), b, reporting("succeeded"))
+	e.Dispatch()
+
+	history := e.History()
+	history["T-1"]["draft"] = Counts{Attempts: 99}
+
+	if got := e.History()["T-1"]["draft"].Attempts; got != 1 {
+		t.Errorf("attempts = %d, want 1 (changing a returned history must not change the engine)", got)
+	}
+}
+
+func TestDecisionReadsAsOneLine(t *testing.T) {
+	tests := []struct {
+		name     string
+		decision Decision
+		want     string
+	}{
+		{"moved", Decision{TicketID: "T-1", From: "draft", To: "review", Outcome: "succeeded"},
+			`T-1: draft -> review (outcome "succeeded")`},
+		{"moved with a reason", Decision{TicketID: "T-1", From: "draft", To: "needs-attention", Outcome: "odd", Reason: "no transition matches"},
+			`T-1: draft -> needs-attention (outcome "odd"): no transition matches`},
+		{"stayed in a stage", Decision{TicketID: "T-1", From: "draft", Outcome: "odd", Reason: "no onError"},
+			`T-1: stays in draft (outcome "odd"): no onError`},
+		{"no stage for the column", Decision{TicketID: "T-1", Reason: `no stage uses column "Mystery"`},
+			`T-1: stays: no stage uses column "Mystery"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.decision.String(); got != tt.want {
+				t.Errorf("String() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

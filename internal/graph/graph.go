@@ -15,14 +15,12 @@ func Mermaid(stages []config.Stage) string {
 		fmt.Fprintf(&out, "  %s\n", node(stage))
 	}
 	for _, stage := range stages {
-		for _, transition := range stage.Transitions {
-			fmt.Fprintf(&out, "  %s\n", edge(stage.ID, "-->", transition.When, transition.To))
-		}
-		if stage.OnError != "" {
-			fmt.Fprintf(&out, "  %s\n", edge(stage.ID, "-.->", "error", stage.OnError))
-		}
-		if stage.OnTimeout != "" {
-			fmt.Fprintf(&out, "  %s\n", edge(stage.ID, "-.->", "timeout", stage.OnTimeout))
+		for _, exit := range stage.Exits() {
+			arrow := "-->"
+			if exit.IsFallback {
+				arrow = "-.->"
+			}
+			fmt.Fprintf(&out, "  %s\n", edge(stage.ID, arrow, exit.Label, exit.To))
 		}
 	}
 	return out.String()
