@@ -20,8 +20,14 @@ Issues found while walking through the code for slices 1-5. Crossed-out items ar
 - ~~**Nothing stops two `dispatch` runs at once.** Both would read and write the same board and history files. Lanes or a lock file would fix this. A real board such as GitHub makes overlapping runs much more likely, and a second run could move the same ticket twice. Do this before slice 6 (the GitHub board adapter). Not tested: I did not run two at once.~~ Fixed for one computer in slice 6a: `dispatch` takes `<board>.lock`, and a second run exits with 1. Tested with the real binary and a slow stage.
 - **The lock covers one computer only.** Two CI runs, or a CI run and a laptop, cannot see each other's lock file. For CI, use the workflow's concurrency setting or a lock kept on the board.
 - **Two runs can both take over a dead run's lock.** If both see the stale lock at the same moment, one can remove the other's new lock, and both then run. The window is tiny and needs a crash first. A fix would use a rename-based takeover.
+- ~~**Slice 6 is not checked against real GitHub yet.**~~ Tests use a fake client and a fake `gh`. The hand check on a throwaway project passed: `init`, `dispatch --dry-run`, `dispatch` moved a ticket, and an outcome typed in the GitHub page was read on the next run.
+- ~~**`init` refuses to add Status options when any item already has a Status.**~~ Checked by hand on a real project: adding an option back through the API kept the ticket's Status. The refusal is removed. `init` sends the existing options with their ids, which is what keeps the values.
+- **`Outcome` is a text field.** A person can mistype it. A single-select field would give a dropdown, but its options would have to come from the stage rules. The reader accepts both kinds.
+- **A GitHub move is two changes in one request (set Status, clear Outcome) and GitHub does not make them atomic.** If one fails, the next run reads the real state again.
+- **Draft items are skipped, and a ticket with no Status gets the empty column**, so `dispatch` reports "no stage uses column".
+- **`STATIONS_HOME` sets the data folder** (default `~/.stations`). I added it so tests do not write to the real home folder. Only `cmd/stations` reads it.
 - **`agent` stages always go to `onError`.** `CommandRunner` needs a `run` command, and there is no agent runner yet.
-- **A person sets an outcome by editing the board file.** There is no command for it. The GitHub board adapter will make this natural.
+- **A person sets an outcome by editing the board file.** There is no command for it. ~~The GitHub board adapter will make this natural.~~ On a GitHub board, a person types the outcome into the project's `Outcome` field.
 - ~~**A bad transition target gives an empty plan line.** `plannedWait` assumes a validated config.~~ Fixed: the line now says `unknown stage`.
 - **Banned-words check is not built.** The boundary section asks for a CI check on use-case names. No slice includes it.
 

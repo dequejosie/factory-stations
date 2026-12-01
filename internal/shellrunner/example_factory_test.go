@@ -27,7 +27,11 @@ func TestEngineMovesATicketThroughTheContentFactoryExample(t *testing.T) {
 
 func columnOf(t *testing.T, b board.Board, ticketID string) string {
 	t.Helper()
-	for _, ticket := range b.Tickets() {
+	tickets, err := b.Tickets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ticket := range tickets {
 		if ticket.ID == ticketID {
 			return ticket.Column
 		}

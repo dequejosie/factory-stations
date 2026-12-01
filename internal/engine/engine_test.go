@@ -31,9 +31,27 @@ func reporting(outcome string) Runner {
 	})
 }
 
+func mustList(t *testing.T, b board.Board) []board.Ticket {
+	t.Helper()
+	tickets, err := b.Tickets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tickets
+}
+
+func mustDispatch(t *testing.T, e *Engine) []Decision {
+	t.Helper()
+	decisions, err := e.Dispatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decisions
+}
+
 func ticketOf(t *testing.T, b board.Board, ticketID string) board.Ticket {
 	t.Helper()
-	for _, ticket := range b.Tickets() {
+	for _, ticket := range mustList(t, b) {
 		if ticket.ID == ticketID {
 			return ticket
 		}
@@ -44,7 +62,7 @@ func ticketOf(t *testing.T, b board.Board, ticketID string) board.Ticket {
 
 func columnOf(t *testing.T, b board.Board, ticketID string) string {
 	t.Helper()
-	for _, ticket := range b.Tickets() {
+	for _, ticket := range mustList(t, b) {
 		if ticket.ID == ticketID {
 			return ticket.Column
 		}
@@ -62,7 +80,7 @@ func TestDispatchRunsTheStageCommandAndMovesTheTicketOnSuccess(t *testing.T) {
 		return Result{Outcome: "succeeded"}, nil
 	})
 
-	decisions := New(testStages(), b, runner).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, runner))
 
 	if !slices.Equal(ranStages, []string{"draft"}) || !slices.Equal(ranTickets, []string{"T-1"}) {
 		t.Errorf("ran stages %v for tickets %v, want draft for T-1", ranStages, ranTickets)
@@ -94,7 +112,7 @@ func TestDispatchTakesTheFirstMatchingTransition(t *testing.T) {
 func TestDispatchSendsTheTicketToOnErrorWhenNoTransitionMatches(t *testing.T) {
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
 
-	decisions := New(testStages(), b, reporting("something-odd")).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, reporting("something-odd")))
 
 	if got := columnOf(t, b, "T-1"); got != "Needs attention" {
 		t.Errorf("T-1 is in %q, want Needs attention", got)
@@ -110,7 +128,7 @@ func TestDispatchSendsTheTicketToOnErrorWhenTheRunnerFails(t *testing.T) {
 		return Result{}, errors.New("exit status 1")
 	})
 
-	decisions := New(testStages(), b, failing).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, failing))
 
 	if got := columnOf(t, b, "T-1"); got != "Needs attention" {
 		t.Errorf("T-1 is in %q, want Needs attention", got)
@@ -125,7 +143,7 @@ func TestDispatchLeavesTheTicketAloneWhenThereIsNoOnError(t *testing.T) {
 	stages[0].OnError = ""
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
 
-	decisions := New(stages, b, reporting("something-odd")).Dispatch()
+	decisions := mustDispatch(t, New(stages, b, reporting("something-odd")))
 
 	if got := columnOf(t, b, "T-1"); got != "Draft" {
 		t.Errorf("T-1 is in %q, want Draft", got)
@@ -142,7 +160,7 @@ func TestDispatchSkipsHumanAndDoneStages(t *testing.T) {
 		return Result{}, nil
 	})
 
-	decisions := New(testStages(), b, runner).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, runner))
 
 	if len(decisions) != 0 {
 		t.Errorf("decisions = %+v, want none", decisions)
@@ -152,7 +170,7 @@ func TestDispatchSkipsHumanAndDoneStages(t *testing.T) {
 func TestDispatchReportsATicketInAColumnNoStageOwns(t *testing.T) {
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Mystery"}})
 
-	decisions := New(testStages(), b, reporting("succeeded")).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, reporting("succeeded")))
 
 	if len(decisions) != 1 || decisions[0].To != "" || decisions[0].Reason == "" {
 		t.Errorf("decisions = %+v, want one decision with a reason and no move", decisions)
@@ -246,7 +264,7 @@ func neverRuns(t *testing.T) Runner {
 func TestDispatchFollowsAPersonsOutcomeOnAHumanStage(t *testing.T) {
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Review", Outcome: "approved"}})
 
-	decisions := New(testStages(), b, neverRuns(t)).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, neverRuns(t)))
 
 	got := ticketOf(t, b, "T-1")
 	if got.Column != "Done" || got.Outcome != "" {
@@ -273,7 +291,7 @@ func TestDispatchSendsAnUnmatchedPersonsOutcomeToOnError(t *testing.T) {
 func TestDispatchKeepsAnUnmatchedOutcomeVisibleWhenThereIsNoOnError(t *testing.T) {
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Review", Outcome: "maybe"}})
 
-	decisions := New(testStages(), b, neverRuns(t)).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, neverRuns(t)))
 
 	got := ticketOf(t, b, "T-1")
 	if got.Column != "Review" || got.Outcome != "maybe" {
@@ -287,7 +305,7 @@ func TestDispatchKeepsAnUnmatchedOutcomeVisibleWhenThereIsNoOnError(t *testing.T
 func TestDispatchLeavesAHumanStageAloneUntilAPersonDecides(t *testing.T) {
 	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Review"}})
 
-	decisions := New(testStages(), b, neverRuns(t)).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, neverRuns(t)))
 
 	if len(decisions) != 0 {
 		t.Errorf("decisions = %+v, want none", decisions)
@@ -355,7 +373,7 @@ func TestDispatchReportsAFailedMoveAndCarriesOn(t *testing.T) {
 		stuckTicket: "T-1",
 	}
 
-	decisions := New(testStages(), b, reporting("succeeded")).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), b, reporting("succeeded")))
 
 	if decisions[0].To != "" || !strings.Contains(decisions[0].Reason, "disk is full") {
 		t.Errorf("T-1 decision = %+v, want no move and the board's error as the reason", decisions[0])
@@ -419,5 +437,28 @@ func TestDecisionReadsAsOneLine(t *testing.T) {
 				t.Errorf("String() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+type unlistableBoard struct{ board.Board }
+
+func (unlistableBoard) Tickets() ([]board.Ticket, error) {
+	return nil, errors.New("github is down")
+}
+
+func TestDispatchDoesNothingAndReportsAFailedListing(t *testing.T) {
+	ran := false
+	runner := RunnerFunc(func(RunRequest) (Result, error) {
+		ran = true
+		return Result{Outcome: "succeeded"}, nil
+	})
+
+	decisions, err := New(testStages(), unlistableBoard{}, runner).Dispatch()
+
+	if err == nil || !strings.Contains(err.Error(), "github is down") {
+		t.Errorf("err = %v, want the listing error", err)
+	}
+	if len(decisions) != 0 || ran {
+		t.Errorf("decisions = %v, ran = %v, want nothing done", decisions, ran)
 	}
 }

@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
+	"github.com/dequejosie/factory-stations/internal/githubboard"
 	"github.com/dequejosie/factory-stations/internal/graph"
 	"github.com/dequejosie/factory-stations/internal/lockfile"
 	"github.com/dequejosie/factory-stations/internal/shellrunner"
@@ -21,7 +23,8 @@ const (
 	exitUsageError = 2
 	usage          = `usage: stations validate <config-file>
        stations graph <config-file>
-       stations dispatch [--dry-run] <config-file> <board-file>`
+       stations dispatch [--dry-run] <config-file> <board-file | github:<owner>/<project-number>>
+       stations init [--dry-run] <config-file> github:<owner>/<project-number>`
 )
 
 func main() {
@@ -29,17 +32,30 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	return runWith(args, stdout, stderr, githubboard.GH{})
+}
+
+func runWith(args []string, stdout, stderr io.Writer, github githubboard.Client) int {
 	if len(args) == 2 && args[0] == "validate" {
 		return validate(args[1], stdout, stderr)
 	}
 	if len(args) == 2 && args[0] == "graph" {
 		return drawGraph(args[1], stdout, stderr)
 	}
-	if len(args) == 4 && args[0] == "dispatch" && args[1] == "--dry-run" {
-		return dryRunDispatch(args[2], args[3], stdout, stderr)
-	}
-	if len(args) == 3 && args[0] == "dispatch" {
-		return dispatch(args[1], args[2], stdout, stderr)
+	if len(args) > 0 && (args[0] == "dispatch" || args[0] == "init") {
+		command, dryRun, operands := args[0], false, args[1:]
+		if len(operands) > 0 && operands[0] == "--dry-run" {
+			dryRun, operands = true, operands[1:]
+		}
+		if len(operands) == 2 {
+			if command == "init" {
+				return initBoard(operands[0], operands[1], dryRun, stdout, stderr, github)
+			}
+			if dryRun {
+				return dryRunDispatch(operands[0], operands[1], stdout, stderr, github)
+			}
+			return dispatch(operands[0], operands[1], stdout, stderr, github)
+		}
 	}
 	fmt.Fprintln(stderr, usage)
 	return exitUsageError
@@ -64,18 +80,23 @@ func drawGraph(path string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func dryRunDispatch(configPath, boardPath string, stdout, stderr io.Writer) int {
+func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
 	stages, err := config.Load(configPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	tickets, err := board.LoadTickets(boardPath)
+	source, err := resolveBoard(boardArg, github)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	history, err := engine.LoadHistory(historyPathFor(boardPath))
+	tickets, err := listTickets(source)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	history, err := engine.LoadHistory(historyPathFor(source.statePath))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
@@ -84,13 +105,30 @@ func dryRunDispatch(configPath, boardPath string, stdout, stderr io.Writer) int 
 	return exitOK
 }
 
-func dispatch(configPath, boardPath string, stdout, stderr io.Writer) int {
+func listTickets(source boardSource) ([]board.Ticket, error) {
+	opened, err := source.open()
+	if err != nil {
+		return nil, err
+	}
+	return opened.Tickets()
+}
+
+func dispatch(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
 	stages, err := config.Load(configPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	lock, err := lockfile.Acquire(lockPathFor(boardPath))
+	source, err := resolveBoard(boardArg, github)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	if err := os.MkdirAll(filepath.Dir(source.statePath), 0o755); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	lock, err := lockfile.Acquire(lockPathFor(source.statePath))
 	if err != nil {
 		var held *lockfile.HeldError
 		if errors.As(err, &held) {
@@ -102,21 +140,25 @@ func dispatch(configPath, boardPath string, stdout, stderr io.Writer) int {
 	}
 	defer lock.Release()
 
-	fileBoard, err := board.OpenFile(boardPath)
+	openedBoard, err := source.open()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	historyPath := historyPathFor(boardPath)
+	historyPath := historyPathFor(source.statePath)
 	history, err := engine.LoadHistory(historyPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
 
-	e := engine.New(stages, fileBoard, shellrunner.Runner{})
+	e := engine.New(stages, openedBoard, shellrunner.Runner{})
 	e.Restore(history)
-	decisions := e.Dispatch()
+	decisions, err := e.Dispatch()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
 	for _, decision := range decisions {
 		fmt.Fprintln(stdout, decision)
 	}
@@ -131,14 +173,47 @@ func dispatch(configPath, boardPath string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func historyPathFor(boardPath string) string {
-	return savedStatePathFor(boardPath) + ".history.json"
+func initBoard(configPath, boardArg string, dryRun bool, stdout, stderr io.Writer, github githubboard.Client) int {
+	stages, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	if !strings.HasPrefix(boardArg, githubPrefix) {
+		fmt.Fprintf(stderr, "init only works on a GitHub project: write it as %s\n", githubForm)
+		return exitInvalid
+	}
+	ref, err := parseGitHubRef(boardArg)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	columns := make([]string, len(stages))
+	for i, stage := range stages {
+		columns[i] = stage.Column
+	}
+	added, err := githubboard.Init(github, ref, columns, dryRun)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	verb := "added"
+	if dryRun {
+		verb = "would add"
+	}
+	for _, what := range added {
+		fmt.Fprintf(stdout, "%s %s\n", verb, what)
+	}
+	if len(added) == 0 {
+		fmt.Fprintln(stdout, "nothing to add")
+	}
+	return exitOK
 }
 
-func lockPathFor(boardPath string) string {
-	return savedStatePathFor(boardPath) + ".lock"
+func historyPathFor(statePath string) string {
+	return statePath + ".history.json"
 }
 
-func savedStatePathFor(boardPath string) string {
-	return strings.TrimSuffix(boardPath, ".json")
+func lockPathFor(statePath string) string {
+	return statePath + ".lock"
 }

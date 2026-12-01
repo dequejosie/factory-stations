@@ -12,7 +12,7 @@ func TestMemoryBoardMovesATicketToAColumn(t *testing.T) {
 
 	b.Move("T-1", "Review")
 
-	got := b.Tickets()
+	got := mustList(t, b)
 	if got[0].Column != "Review" || got[1].Column != "Review" {
 		t.Errorf("Tickets() = %+v, want both tickets in Review", got)
 	}
@@ -26,7 +26,7 @@ func TestMemoryBoardRefusesToMoveAnUnknownTicket(t *testing.T) {
 	if err == nil {
 		t.Error("Move() of an unknown ticket returned no error")
 	}
-	if got := b.Tickets(); len(got) != 1 || got[0].Column != "Draft" {
+	if got := mustList(t, b); len(got) != 1 || got[0].Column != "Draft" {
 		t.Errorf("Tickets() = %+v, want T-1 still in Draft", got)
 	}
 }
@@ -53,7 +53,7 @@ func TestMemoryBoardMoveClearsThePersonsOutcome(t *testing.T) {
 
 	b.Move("T-1", "Done")
 
-	if got := b.Tickets()[0]; got.Outcome != "" {
+	if got := mustList(t, b)[0]; got.Outcome != "" {
 		t.Errorf("Outcome = %q after Move, want it cleared", got.Outcome)
 	}
 }
@@ -63,7 +63,7 @@ func TestMemoryBoardSetOutcomeKeepsTheTicketInItsColumn(t *testing.T) {
 
 	b.SetOutcome("T-1", "approved")
 
-	if got := b.Tickets()[0]; got != (Ticket{ID: "T-1", Column: "Review", Outcome: "approved"}) {
+	if got := mustList(t, b)[0]; got != (Ticket{ID: "T-1", Column: "Review", Outcome: "approved"}) {
 		t.Errorf("Tickets()[0] = %+v", got)
 	}
 }
@@ -198,4 +198,13 @@ func TestFileBoardOffersNoWayToChangeATicketWithoutSaving(t *testing.T) {
 	if _, unsaved := any(fileBoard).(outcomeSetter); unsaved {
 		t.Error("File has SetOutcome, which would change a ticket without saving it")
 	}
+}
+
+func mustList(t *testing.T, b Board) []Ticket {
+	t.Helper()
+	tickets, err := b.Tickets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tickets
 }

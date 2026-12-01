@@ -82,9 +82,14 @@ func (e *Engine) Restore(history History) {
 	e.history = history.clone()
 }
 
-func (e *Engine) Dispatch() []Decision {
+// Dispatch does nothing and returns the error when the board cannot be listed.
+func (e *Engine) Dispatch() ([]Decision, error) {
+	tickets, err := e.board.Tickets()
+	if err != nil {
+		return nil, fmt.Errorf("could not list tickets: %w", err)
+	}
 	var decisions []Decision
-	for _, ticket := range e.board.Tickets() {
+	for _, ticket := range tickets {
 		stage, found := stageInColumn(e.stages, ticket.Column)
 		if !found {
 			decisions = append(decisions, Decision{TicketID: ticket.ID, Reason: fmt.Sprintf("no stage uses column %q", ticket.Column)})
@@ -99,7 +104,7 @@ func (e *Engine) Dispatch() []Decision {
 			}
 		}
 	}
-	return decisions
+	return decisions, nil
 }
 
 func (e *Engine) runStage(ticket board.Ticket, stage config.Stage) Decision {

@@ -18,7 +18,8 @@ type Ticket struct {
 
 // Outcome is empty until a person ends a human stage by setting it.
 type Board interface {
-	Tickets() []Ticket
+	// Tickets can fail because a real board is listed over the network.
+	Tickets() ([]Ticket, error)
 	// Move also clears the ticket's outcome, so a person's decision is used only once.
 	Move(ticketID, column string) error
 }
@@ -31,8 +32,8 @@ func NewMemory(tickets []Ticket) *Memory {
 	return &Memory{tickets: append([]Ticket(nil), tickets...)}
 }
 
-func (m *Memory) Tickets() []Ticket {
-	return append([]Ticket(nil), m.tickets...)
+func (m *Memory) Tickets() ([]Ticket, error) {
+	return append([]Ticket(nil), m.tickets...), nil
 }
 
 func (m *Memory) Move(ticketID, column string) error {
@@ -83,7 +84,7 @@ func OpenFile(path string) (*File, error) {
 	return &File{memory: NewMemory(tickets), path: path}, nil
 }
 
-func (f *File) Tickets() []Ticket {
+func (f *File) Tickets() ([]Ticket, error) {
 	return f.memory.Tickets()
 }
 
@@ -97,7 +98,7 @@ func (f *File) Move(ticketID, column string) error {
 func (f *File) save() error {
 	data, err := json.MarshalIndent(struct {
 		Tickets []Ticket `json:"tickets"`
-	}{f.Tickets()}, "", "  ")
+	}{f.memory.tickets}, "", "  ")
 	if err != nil {
 		return err
 	}

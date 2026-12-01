@@ -89,7 +89,7 @@ func TestPlanPrintsTheSameLineDispatchReportsForAPersonsOutcome(t *testing.T) {
 		return Result{}, nil
 	})
 
-	decisions := New(testStages(), board.NewMemory(tickets), neverRuns).Dispatch()
+	decisions := mustDispatch(t, New(testStages(), board.NewMemory(tickets), neverRuns))
 
 	for _, decision := range decisions {
 		if !strings.Contains(plan, decision.String()) {

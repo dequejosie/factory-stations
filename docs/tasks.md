@@ -199,7 +199,7 @@ Two `dispatch` runs on one board could move the same ticket twice. A real board 
 
 Finished when: `go test ./...` passes, and starting a second `stations dispatch` while the first is still running refuses to start.
 
-## Slice 6 - GitHub board  (Claude writes, you review)
+## Slice 6 - GitHub board  (Claude writes, you review)  [built and checked by hand]
 
 Principles: 1 (a GitHub board replaces the file board without touching the engine), 3 (talking to GitHub is a small client; the board turns its answers into tickets).
 
@@ -228,7 +228,7 @@ Kept open on purpose, because a team will later run this in CI:
 - Saved counts and the lock are each read and written in one place. A CI run has no local disk to keep them on, so a later slice may store the counts on the project and use the workflow's own concurrency setting instead of the lock file.
 - Nothing in the engine or the board names a local path or a user's home folder.
 
-Check before building `init`: what GitHub does to the items already in a column when options are added to a Status field. If it can clear their Status, `init` must refuse to touch a field that has items.
+Checked by hand: adding Status options through the API keeps the Status of items that already have one, as long as the existing options are sent with their ids. So `init` does not refuse on a project with items.
 
 ## Not in these slices
 
