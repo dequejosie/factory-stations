@@ -25,6 +25,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 9b | budget and hours | not started |
 | 10 | install, release and CI | not started |
 | 11 | port the first use case | not started |
+| 12a-12e | ticket status, a JSON snapshot, a Herdr pane and `stations decide`, see [status.md](status.md) | not started, new |
 
 Slices 6b and 6c, and some lines inside slices 8, 9b, 10 and 11, come from `docs/comparisons.md`. Each line says which lesson it comes from.
 
