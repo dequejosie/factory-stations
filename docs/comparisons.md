@@ -10,7 +10,7 @@ These are our own conclusions from reading the code. No project states them.
 
 1. **Keep a small local record for each ticket, next to the board.**
    - Percolator and ferry both save a run record on disk: state, attempt counts and an event log. Stations already saves attempt counts in a history file next to the board (slice 5). It saves nothing else.
-   - The board stays the visible view. Grow the history file to hold what the board can't: a fingerprint of the whole stage config (including the skill files a stage names), why each transition fired, and an id for each attempt.
+   - The board stays the visible view. Grow the history file to hold what the board can't: a fingerprint of the whole stage config (the engine can't read skill files without learning where they live, so that part is a decision in slice 6b), why each transition fired, and an id for each attempt.
    - Do this before the agent stage (slice 8).
 2. **The engine decides what counts as done, not the agent.**
    - An agent's own report is a claim. Percolator requires a result file that matches a schema. Ferry's checks are strong where the tool runs them, and weak where the agent writes its own evidence (its review evidence and its `skip-review` note).

@@ -1,7 +1,32 @@
-# Tasks for slices 1-6
+# Tasks for slices 1-11
 
 Repo: `factory-stations`. Command: `stations`. Data folder: `~/.stations/`.
 Language: Go, standard library only. Every slice starts with a failing test.
+
+## Where things stand
+
+**Done** means the code is built with its tests and `go test ./...` passes (last run 2026-12-02). **Not started** means the slice is only a plan: there is no code for it yet.
+
+| Slice | What | Status |
+|---|---|---|
+| 1 | schema and `stations validate` | done |
+| 2 | `stations graph` | done |
+| 3 | engine core with fake stages | done |
+| 3b | one home for what a kind means | done |
+| 4 | human stage resume | done |
+| 5 | real `dispatch` | done |
+| 6a | one run at a time | done |
+| 6 | GitHub board | done, and checked by hand |
+| 6b | history file records the config and each decision | not started, new |
+| 6c | an attempt limit the engine applies | not started, new |
+| 7 | a time limit for stage commands | not started |
+| 8 | the agent stage | not started |
+| 9a | lanes | not started |
+| 9b | budget and hours | not started |
+| 10 | install, release and CI | not started |
+| 11 | port the first use case | not started |
+
+Slices 6b and 6c, and some lines inside slices 8, 9b, 10 and 11, come from `docs/comparisons.md`. Each line says which lesson it comes from.
 
 ## Words used in this project
 
@@ -21,6 +46,9 @@ Each word has one meaning. If a doc or test needs a second meaning, pick a new w
 - **Dispatch:** one pass of the engine. It looks at every ticket and runs the stage each one is in.
 - **Lane:** a queue that runs one stage at a time. Stages in different lanes can run together.
 - **Extension point:** a generic hook (such as `settings`) where a use case adds its own knowledge without the engine learning it.
+- **Fingerprint:** a hash of the whole stage list. The history file keeps it, so a changed config is noticed.
+- **Attempt id:** `<ticket>/<stage>/<attempt>`. A stage puts it in what it creates outside, so a second run finds it instead of creating it twice.
+- **Event log:** a file with one line per decision, saying which rule matched.
 - **Slice:** one small piece of building this project. It has nothing to do with stages.
 
 ## The boundary: engine repo vs use-case repo
@@ -92,7 +120,7 @@ Stage properties: `id`, `name`, `kind` (agent | script | human | done), `column`
 `run` (script command), `lane`, `entry` ("manual" or empty), `transitions`
 (ordered list of `when` + `to`), `onError`, `onTimeout`, `trigger`, `settings`. The first stage in the list is where new tickets enter.
 
-## Slice 1 - schema and `stations validate`  (YOU write, Claude reviews)
+## Slice 1 - schema and `stations validate`  (YOU write, Claude reviews)  [done]
 
 Principle: 3 (one job, testable alone). Package `internal/config` knows nothing about GitHub or the engine.
 
@@ -114,7 +142,7 @@ Finished when: `go test ./internal/config` passes and `stations validate <file>`
 
 Claude's part: review each test and function, explain what idiomatic Go would change, and answer questions.
 
-## Slice 2 - `stations graph`  (Claude writes, you review)
+## Slice 2 - `stations graph`  (Claude writes, you review)  [done]
 
 Principle: 2 (one home for the stage list; the diagram is generated, never hand-drawn).
 
@@ -122,7 +150,7 @@ Principle: 2 (one home for the stage list; the diagram is generated, never hand-
 2. Test: a human stage is drawn with a different shape; a transition label shows its `when`.
 3. `stations graph <file>` prints Mermaid text.
 
-## Slice 3 - engine core with fake stages  (Claude writes, you review)
+## Slice 3 - engine core with fake stages  (Claude writes, you review)  [done]
 
 Principles: 1 (the engine talks to a `Board` interface, not to GitHub), 3 (engine knows nothing about skills or Claude).
 
@@ -139,7 +167,7 @@ Principles: 1 (the engine talks to a `Board` interface, not to GitHub), 3 (engin
 
 Finished when: `go test ./...` passes and the dry-run prints correct decisions for `examples/three-stage.json`.
 
-## Slice 3b - one home for what a kind means  (Claude writes, you review)
+## Slice 3b - one home for what a kind means  (Claude writes, you review)  [done]
 
 Principle: 2. Four packages (validate, engine, plan, graph) each compare against the kinds `human`, `done`, `agent` and `script`. Adding a kind would mean editing all four.
 
@@ -149,7 +177,7 @@ Principle: 2. Four packages (validate, engine, plan, graph) each compare against
 
 Finished when: `go test ./...` passes and no non-test file outside `internal/config` names a kind constant.
 
-## Slice 4 - human stage resume  (Claude writes, you review)
+## Slice 4 - human stage resume  (Claude writes, you review)  [done]
 
 Principles: 1 (a person's answer reaches the engine through the `Board`), 2 (the engine takes a human stage's transitions, which `validate` and `graph` already show).
 
@@ -166,7 +194,7 @@ A person ends a human stage by setting the ticket's outcome on the board. The en
 
 Finished when: `go test ./...` passes and the dry run for `examples/three-stage.json` shows the decision for a ticket whose board entry has an outcome.
 
-## Slice 5 - real `dispatch`  (Claude writes, you review)
+## Slice 5 - real `dispatch`  (Claude writes, you review)  [done]
 
 Principles: 1 (a file board replaces the in-memory board without touching the engine), 3 (saving the counts is its own piece, separate from the engine's decisions).
 
@@ -184,7 +212,7 @@ Principles: 1 (a file board replaces the in-memory board without touching the en
 
 Finished when: `go test ./...` passes, and two runs of `stations dispatch` on a copy of the example give the same result as one engine running twice.
 
-## Slice 6a - one run at a time  (Claude writes, you review)
+## Slice 6a - one run at a time  (Claude writes, you review)  [done]
 
 Principles: 3 (the lock is its own small piece; the engine does not know about it), 2 (the board's history file and its lock file get their names from one place).
 
@@ -203,7 +231,7 @@ Two `dispatch` runs on one board could move the same ticket twice. A real board 
 
 Finished when: `go test ./...` passes, and starting a second `stations dispatch` while the first is still running refuses to start.
 
-## Slice 6 - GitHub board  (Claude writes, you review)  [built and checked by hand]
+## Slice 6 - GitHub board  (Claude writes, you review)  [done, checked by hand]
 
 Principles: 1 (a GitHub board replaces the file board without touching the engine), 3 (talking to GitHub is a small client; the board turns its answers into tickets).
 
@@ -234,7 +262,53 @@ Kept open on purpose, because a team will later run this in CI:
 
 Checked by hand: adding Status options through the API keeps the Status of items that already have one, as long as the existing options are sent with their ids. So `init` does not refuse on a project with items.
 
-## Slice 7 - a time limit for stage commands  (Claude writes, you review)  [draft]
+## Slice 6b - the history file records the config and each decision  (Claude writes, you review)  [not started, draft]
+
+Principles: 2 (the history file already has one reader and writer; the config hash and the event log go through the same one), 3 (hashing the config is its own small piece), 4 (the history may later live on the board for CI, so keep it behind that one function).
+
+From `docs/comparisons.md`, lesson 1. A renamed column or a changed `when` in the middle of a ticket's life can send tickets somewhere nobody planned. Percolator refuses to resume when its graph changed. Ours should refuse too. And when a ticket moves somewhere surprising, today only the printed line says why, and it is gone after the run.
+
+1. `config.Fingerprint(config)` returns a hash of the whole stage list as parsed, including each stage's `skills` names and `settings`.
+2. The history file stores that hash. A `dispatch` whose config hashes differently from the stored one, on a history that is not empty, refuses: it exits 1, says the config changed, and changes nothing. `--accept-config` stores the new hash and goes on. `--dry-run` reports the change and exits 0.
+3. Every decision is appended as one line of JSON to `<base>.events.jsonl`: time, ticket, stage, outcome, which `when` matched (or why `onError` or `onTimeout` was used), and the target column. The dry run writes none.
+4. Tests, each written first:
+   - Two configs that differ in one transition, one skill name or one setting have different hashes. The same config read twice has the same hash.
+   - A first run stores the hash. A second run with the same config goes on.
+   - A changed config makes `dispatch` exit 1 and change nothing. With `--accept-config` it goes on.
+   - An empty history accepts any config.
+   - Each decision adds one line to the event log, and the line names the `when` that matched.
+   - `--dry-run` with a changed config reports it and writes nothing.
+
+Finished when: `go test ./...` passes, and changing one `when` in a copy of the example makes the next `dispatch` refuse.
+
+Decide before building:
+- Should a change to a skill's own file count? The engine does not know where skills live. One option: a use case may give a `fingerprint` command in the config, and its output is added to the hash. Until then, only the skill names count.
+- The event log grows without end. Leave that until it hurts, or cap it now?
+
+## Slice 6c - an attempt limit the engine applies  (Claude writes, you review)  [not started, draft]
+
+Principles: 2 (the limit is written once: an engine default that a stage's `maxAttempts` can replace), 3 (the engine only counts and routes; it does not know why a stage loops).
+
+From `docs/comparisons.md`, lesson 3. Today a loop has a cap only when the config author writes something like `failuresInARow >= 3` in a `when`. A config that forgets lets a script, or an agent that costs money each time, run forever. Percolator's config format cannot leave a cap out.
+
+1. A stage may set `maxAttempts`, a whole number of at least 1. A stage without it gets the engine's default.
+2. The engine counts the runs of a stage for a ticket since a person last decided for that ticket. The existing `attempts` never resets and `failuresInARow` counts only failures, so this is a new count. A person's decision (slice 4) resets it.
+3. When that count has reached the limit, the engine does not run the stage again. The ticket goes to `onError`. With no `onError`, it stays put and the decision says the limit was reached.
+4. `validate` rejects a `maxAttempts` that is below 1, and a `maxAttempts` on a `human` or `done` stage, because a person is the limit there.
+5. Tests, each written first:
+   - A stage that loops to itself on `succeeded` runs `maxAttempts` times, then the ticket goes to `onError`.
+   - With no `maxAttempts`, the default applies.
+   - A person's decision starts the count again.
+   - With no `onError`, the ticket stays and the decision names the limit.
+   - A stage that finishes before the limit is not affected.
+   - `validate` rejects the bad values above.
+
+Finished when: `go test ./...` passes, and a copy of the example with a stage that always loops stops after the limit without any `failuresInARow` rule in its config.
+
+Decide before building:
+- The default. Percolator uses 3 and ferry uses 5. Pick one and write it in one place.
+
+## Slice 7 - a time limit for stage commands  (Claude writes, you review)  [not started, draft]
 
 Principles: 1 (the engine only routes a timeout; the runner enforces it), 2 (a stage's time limit is written in one place, its `timeout` field).
 
@@ -254,7 +328,7 @@ Principles: 1 (the engine only routes a timeout; the runner enforces it), 2 (a s
 
 Finished when: `go test ./...` passes and the last test above holds with the real binary.
 
-## Slice 8 - the agent stage  (Claude writes, you review)  [draft: decide the questions first]
+## Slice 8 - the agent stage  (Claude writes, you review)  [not started, draft: decide the questions first]
 
 Principles: 1 (an agent runner is one more `Runner`; the engine does not change), 3 (choosing a runner by stage kind is its own small piece, in `main.go`).
 
@@ -263,7 +337,9 @@ An `agent` stage runs `claude -p` with the stage's skills. It works like a scrip
 1. A runner for `agent` stages. It builds a prompt from the ticket id and the stage's skills, runs `claude -p` in the temporary folder, and reads `stage-result.json`. The stage's `settings` are written to `stage-settings.json` in that folder, and the file's path is in `STATIONS_SETTINGS_FILE`. The engine never reads `settings`.
 2. A router that picks the runner by kind: `script` uses the shell runner, `agent` uses the agent runner. A kind with no runner is an error, which sends the ticket to `onError`.
 3. The time limit from slice 7 applies. `validate` requires a `timeout` on every `agent` stage, because an agent that loops would cost money without end.
-4. Tests, each written first, with a fake `claude` script first on the path:
+4. Every stage command, script or agent, gets an attempt id, `<ticket>/<stage>/<attempt>`. It is in `STATIONS_ATTEMPT_ID` and in `stage-settings.json`. *(comparisons lesson 4)* A crash after a stage ran but before the ticket moved runs the stage again. A stage that posts or creates something outside should put the id in it, and look for the id first.
+5. `validate` rejects an `agent` stage whose `succeeded` transition goes straight to a `done` stage. It must first go through a `script` or `human` stage. *(comparisons lesson 2)* An agent's own report is a claim, so something else must check the work.
+6. Tests, each written first, with a fake `claude` script first on the path:
    - The runner calls `claude -p` with a prompt that names the ticket and every skill, in a new empty folder.
    - The result file is read, including `cost`.
    - A run that writes no result, or exits with an error, comes back as an error that includes the end of the output.
@@ -271,6 +347,8 @@ An `agent` stage runs `claude -p` with the stage's skills. It works like a scrip
    - A missing `claude` gives an error that says so.
    - The router sends each kind to its own runner, and an unknown kind to an error.
    - `validate` rejects an `agent` stage with no `timeout`.
+   - The attempt id changes with the attempt number and is the same in the variable and in the settings file.
+   - `validate` rejects an `agent` stage that goes straight to `done` on `succeeded`, and accepts one that goes through a script stage.
 
 Finished when: `go test ./...` passes. Then check by hand on a throwaway board: an `agent` stage with one small skill moves a ticket, and the cost shows in the result.
 
@@ -279,7 +357,7 @@ Decide before building:
 - Where does the cost come from: the result file the agent writes, or the output of `claude`? Reading `claude`'s output ties the runner to its format.
 - A CI machine needs `claude` installed and signed in. Slice 10 must cover that.
 
-## Slice 9a - lanes  (Claude writes, you review)  [draft]
+## Slice 9a - lanes  (Claude writes, you review)  [not started, draft]
 
 Principles: 3 (a lane is a queue; the engine still decides everything and is the only code that moves tickets).
 
@@ -295,7 +373,7 @@ Principles: 3 (a lane is a queue; the engine still decides everything and is the
 
 Finished when: `go test ./...` passes, also with the race detector (`go test -race ./...`).
 
-## Slice 9b - budget and hours  (Claude writes, you review)  [draft: decide the questions first]
+## Slice 9b - budget and hours  (Claude writes, you review)  [not started, draft: decide the questions first]
 
 Principles: 2 (limits are written once, in the config), 3 (the spend record is its own piece, like the history file).
 
@@ -313,8 +391,9 @@ Finished when: `go test ./...` passes and a run on a copy of the example with a 
 Decide before building:
 - Whose day is it: the local time zone or UTC? Which days of the week?
 - Where is spend kept? A file next to the history file works on one computer. A CI run has no disk, so the same question as saved counts applies.
+- A stage's `cost` is whatever the agent writes in its result file, and a missing cost adds nothing. Ferry has the same gap: a model with no price counts as free. Decide: treat a missing cost on an `agent` stage as an error, or measure the cost outside the agent. *(comparisons lesson 2)*
 
-## Slice 10 - install, release and CI  (Claude writes, you review)  [draft: decide the questions first]
+## Slice 10 - install, release and CI  (Claude writes, you review)  [not started, draft: decide the questions first]
 
 Principles: 1 (the files `install` writes are generated from arguments, never hand-written paths), 2 (one list of banned words).
 
@@ -336,7 +415,7 @@ Decide before building:
 - Which scheduler first: macOS `launchd` (laptops come first), or the GitHub workflow?
 - How does a CI machine get `gh` and `claude` signed in? As far as I know, the default workflow token cannot reach GitHub Projects, so this needs a personal or app token. Check it before relying on it.
 
-## Slice 11 - port the first use case  (you decide, Claude helps)  [draft]
+## Slice 11 - port the first use case  (you decide, Claude helps)  [not started, draft]
 
 Principles: the boundary section. The port lives in the use-case repo, on its own branch, never in this repo.
 
@@ -344,13 +423,14 @@ Principles: the boundary section. The port lives in the use-case repo, on its ow
 2. `stations validate` and `stations graph` pass on it, and the diagram matches the plan.
 3. Run `stations dispatch --dry-run` on the real board, and run the old dispatcher's dry run on the same board. Compare the decisions ticket by ticket.
 4. Each difference becomes one of two things: a fix in the use case's config, or a change to this engine's extension points, with a test and no use-case word in it.
-5. The old dispatcher keeps running real tickets the whole time.
+5. The use case's stage scripts must be safe to run twice: before a script posts or creates anything on GitHub, it looks for its attempt id. *(comparisons lesson 4)*
+6. The old dispatcher keeps running real tickets the whole time.
 
 Finished when: the two dry runs agree on the same board for the number of days you choose. The new engine replaces the old dispatcher only after you say so.
 
 ## Later (not planned as slices)
 
 - Accept a project name as well as a number in `github:<owner>/<project>`, with an error when it matches zero or several projects.
-- Keep saved counts, spend and the lock on the board, so a CI run needs no local disk.
+- Keep saved counts, spend, the config hash, the event log and the lock on the board, so a CI run needs no local disk.
 - Parallel branches as child tickets, because a ticket has one column today.
 - The stage `trigger` field (`every-dispatch`), `boardFields`, and a command to set a person's outcome.
