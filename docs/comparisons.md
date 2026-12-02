@@ -1,53 +1,56 @@
 # Comparisons with other projects
 
-One section per project we compared Stations with. Each lesson names the slice in `docs/tasks.md` it affects.
+We compared Stations with other projects that take a ticket through stages with AI agents. This page keeps the four lessons that shape the design, then one section per project with the facts behind them.
 
 To add a project, copy the "Template" at the bottom. Name the commit you read, never "main". Say what you did not read.
 
-## Lessons at a glance
+## Lessons
 
-| Lesson | From | Affects | Status |
-|---|---|---|---|
-| The engine enforces loop caps | Percolator | 3, 8 | to decide |
-| Refuse to resume when the config changed | Percolator | 4, 5 | to decide |
-| Mark what a stage creates, so a resume finds it instead of creating it twice | Percolator | 6, 6a | to decide |
-| One git worktree per run | Percolator | 8 | to decide |
-| Never start commands through a shell | Percolator | 7, 8 | to decide |
-| Docs change in the same commit as behavior, and a test checks doc links | Percolator | 10 | to decide |
-| Record a router's choice, and the child run's id, before starting the child | Percolator | later | parked |
-| Typed exits: built-in last stages that an agent never runs | Percolator | later | parked |
-| Fan-out into linked child runs | Percolator | later | parked |
+These are our own conclusions from reading the code. No project states them.
 
-Status values: `to decide`, `adopted`, `rejected`, `parked`. Say why next to `rejected` and `parked`.
+1. **Keep a small local record for each ticket, next to the board.**
+   - Percolator and ferry both save a run record on disk: state, attempt counts and an event log. Stations already saves attempt counts in a history file next to the board (slice 5). It saves nothing else.
+   - The board stays the visible view. Grow the history file to hold what the board can't: a fingerprint of the whole stage config (including the skill files a stage names), why each transition fired, and an id for each attempt.
+   - Do this before the agent stage (slice 8).
+2. **The engine decides what counts as done, not the agent.**
+   - An agent's own report is a claim. Percolator requires a result file that matches a schema. Ferry's checks are strong where the tool runs them, and weak where the agent writes its own evidence (its review evidence and its `skip-review` note).
+   - For Stations: pair an agent stage with a script stage that checks the work, and trust only that check. Affects slices 3, 5 and 8.
+3. **Make limits impossible to leave out, not just advised.**
+   - Percolator's config format requires a cap on every loop. Stations leaves it to a `failuresInARow >= 3` line.
+   - Stations' counts already survive between runs, in the history file. The gap is that nothing forces a config to use them. Add a limit the engine applies to every stage. Affects slices 3 and 4, which are built, so it becomes a new slice.
+4. **Treat every outside write as something a resume must find again.**
+   - The identity of a post comes from ticket, stage and attempt. The engine puts a marker in the post and looks it up before posting.
+   - Ferry saves "already replied" after posting, which leaves a crash window. Percolator's issue lookup checks only the last 50 issues. Affects slices 6 and 6a.
+
+Also keep: the engine knows nothing about use cases. Both other projects build their workflow into the engine. Guardrails such as budgets belong in stage settings. Label each limit as a guardrail (stops mistakes) or a boundary (stops a determined agent).
 
 ## Percolator
 
 - Repo: https://github.com/Zidious/percolator
 - Commit read: `ba70b619577b167a3b9a8feebc27daa12c42d0b0` (2026-11-30)
-- Read: `README.md`, `AGENTS.md`, `docs/how-it-works.md`, `docs/pipelines.md`, the start of `src/engine/engine.ts`.
-- Not read: the Herdr panel, the watch loop code, the tests, most of `src/`.
+- Read: the docs (`README.md`, `AGENTS.md`, `docs/how-it-works.md`, `docs/pipelines.md`), and the engine, graph build, config schema, exec, markers, exits, worktree and state code. A helper agent read most of the code. We checked `engine.ts`, `util/exec.ts` and `tracker/exits/comment.ts` ourselves.
+- Not read: the Herdr panel, the watch loop, most tests.
 
 ### What it is
 
-A command, `perc`, in TypeScript. `perc run owner/repo#42` reads a GitHub issue and walks it through fixed stages (groom, plan, implement, review, deliver). It ends with a pull request. It stops once for the owner's approval.
+A command, `perc`, in TypeScript. `perc run owner/repo#42` reads a GitHub issue and walks it through the stages of a named pipeline. The default, `feature`, is groom, plan, implement, review, deliver. It ends with a pull request and stops once for the owner's approval.
 
-### How it works
+### What it has that Stations does not
 
-- The config is merged into one graph before the run starts. The graph never changes during the run.
-- A run saves its state to a folder on disk after every step, so it can resume.
-- A step is done only when it wrote `done.json` and its output files. The terminal's status is used only to notice an agent that needs a person.
-- Each run has its own git worktree and branch.
-- Every loop has a round cap, usually 3. At the cap the run pauses and asks the owner.
-- The config holds many named pipelines. `feature` is only the default one. Each pipeline lists its own stages, inputs and ending.
-
-### Features Stations does not have
-
-- Seven typed exits: `pr`, `comment`, `issue`, `none`, `release`, `pr_review`, `private_fork_pr`. A pipeline can have several, and the first whose `when` guard holds runs.
-- A router pipeline that picks another pipeline by label, comment or agent, and hands the ticket to a new linked run.
+- Many named pipelines, each with its own stages, inputs and ending.
+- Seven typed exits: `pr`, `comment`, `issue`, `none`, `release`, `pr_review`, `private_fork_pr`.
+- A router pipeline that picks another pipeline and hands the ticket to a new linked run.
 - Fan-out: one plan splits into slices, and each slice is a child run with its own PR.
-- Pipelines that need no ticket (`ticket: none`) and take inputs instead.
-- Triggers: `perc watch` starts runs from events or a schedule, with a ledger so nothing fires twice.
-- Config layers (core, profile, repo) where a layer can lock a step.
+- Triggers: `perc watch` starts runs from events or a schedule.
+- Config layers where a layer can lock a step.
+
+### What the code showed
+
+- Loop caps are required by the config format. A config cannot make an unbounded loop. The counters reset on each owner resume.
+- The resume check hashes step definitions and loops. It leaves out prompt files, ground versions and the Percolator version.
+- State is saved with an atomic write after every step.
+- Commands start with an argument array, never a shell. Ticket text goes into files, not command arguments.
+- There is a per-step time limit that pauses the run and does not kill the agent. There is no cost budget.
 
 ### How it differs from Stations
 
@@ -59,22 +62,41 @@ A command, `perc`, in TypeScript. `perc run owner/repo#42` reads a GitHub issue 
 | Runs | One dispatch pass over all tickets | One driver process per ticket |
 | Install | Go, standard library only | Node 24, `gh`, Herdr's `hc` |
 
-### Lessons
+## ferry
 
-Take now, because they fix problems in slices we already plan:
-1. **The engine enforces loop caps.** Percolator caps every loop itself. In Stations the cap is a `failuresInARow >= 3` line the config author must remember.
-2. **Refuse to resume when the config changed.** Percolator stores a fingerprint of the graph and errors if it differs. A renamed column would strand Stations tickets.
-3. **Mark what a stage creates.** Comments carry hidden markers and run ids are stable, so a resume finds what exists. This helps slice 6 and the overlapping-runs risk.
-4. **One worktree per run.** Needed once agent stages edit code (slice 8).
-5. **No shell.** Percolator passes argument arrays and never `shell: true`. Our `run` is a shell string. That is fine for trusted config, but ticket text must never be pasted into it.
-6. **Docs stay true.** A rule in `AGENTS.md` plus a test that checks doc links.
+- Repo: `dequelabs/playground-claude-marketplace`, folder `plugins/mdegen/ferry` (private to Deque)
+- Commit read: `aebc3d6422c7c45e623670c9d54c33599fb75bcd`, branch `feat/mdegen-ferry-driver`
+- Read: `README.md`, `docs/status.md`, `defaults/config.json`, and the hook, budget, approval, ticket and driver code. A helper agent read most of the code. We checked `cli-driver.ts`, `cli-driver-limits.ts`, `modes.ts`, `ticket.ts` and `driver-hook.ts` ourselves, only for the points we quote.
+- Not read: most tests, and `cli-driver.ts` (about 210 KB) as a whole.
 
-Keep for later:
-- **Router.** Needs several factories in one repo. Worth copying early: write the decision and the child's id before starting the child.
-- **Typed exits.** Applies only if our `done` stage ever gets a side effect.
-- **Fan-out.** Already under "Later" in `docs/tasks.md`.
+### What it is
 
-Where Stations is ahead: a stricter engine/use-case boundary, a general `human` stage with `onError`, and a single Go binary that is easier for a teammate to try.
+A Claude Code plugin in TypeScript. A `/ferry` skill, which is a Claude session, plans and chooses each next step. A `ferry` command runs checks, keeps the review findings, and guards every push and GitHub write. It takes a ticket, a plain task or an open PR to a draft pull request, then handles CI and review comments.
+
+### What it has that Stations does not
+
+- Evidence checks before a PR opens: a full check run on a clean tree, a review of the latest commit, and an answer to every serious finding.
+- Three modes (`supervised`, `attended`, `unattended`) that change how much approval each action needs.
+- A per-run budget priced from Claude's own transcripts.
+- A hook that blocks raw `git push` and `gh` writes.
+
+### What the code showed
+
+- The hook is a guardrail. Its file header says it stops mistakes, not an agent set on working around it. It does not cover `curl`, scripts the agent writes, or aliases.
+- The soft budget stops new work. The hard budget only limits how far someone can raise it. A model with no price counts as free.
+- The `words` approval level is a string the agent can supply. Only the `prompt` level is strong.
+- Ticket text is labelled "data, not instructions", but only PR comment authors are checked for permission.
+- A run keeps the config snapshot from its start. There is no check that refuses to resume on a changed config.
+- A blocked tool call logs only that it was blocked, not why.
+
+### How it differs from Stations
+
+| | Stations | ferry |
+|---|---|---|
+| Who picks the next step | The engine, from `when` rules | The agent, inside limits the code enforces |
+| Where state lives | The ticket's board column | A run folder on disk |
+| Scope | Any factory | One job: ticket to PR |
+| Install | Go, standard library only | Node 22.18+, `gh`, Claude Code |
 
 ## Template
 
@@ -84,13 +106,12 @@ Copy this for the next project.
 ## <Project name>
 
 - Repo: <url>
-- Commit read: `<full sha>` (<date>)
-- Read: <files>
+- Commit read: `<full sha>`
+- Read: <files, and who read them>
 - Not read: <files>
 
 ### What it is
-### How it works
-### Features Stations does not have
+### What it has that Stations does not
+### What the code showed
 ### How it differs from Stations
-### Lessons
 ```
