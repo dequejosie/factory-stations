@@ -64,6 +64,10 @@ factory-stations/
   internal/engine/            picks the next stage for a ticket (slice 3)
   internal/shellrunner/       runs a stage's `run` command and reads its result file
   internal/board/             the Board interface + an in-memory board for tests (slice 3)
+  internal/githubboard/       a board kept on a GitHub project (slice 6)
+  internal/lockfile/          one dispatch at a time on this computer (slice 6a)
+  internal/atomicfile/        saves a file so a crash never leaves half of it
+  internal/expr/              the `when` condition language
   testdata/                   example configs, good and bad
   examples/three-stage.json   the config used to prove the engine is generic
 ```
@@ -230,7 +234,123 @@ Kept open on purpose, because a team will later run this in CI:
 
 Checked by hand: adding Status options through the API keeps the Status of items that already have one, as long as the existing options are sent with their ids. So `init` does not refuse on a project with items.
 
-## Not in these slices
+## Slice 7 - a time limit for stage commands  (Claude writes, you review)  [draft]
 
-Lanes, budget, hours, the agent runner, a time limit for stage commands,
-install and release. They come after slice 6 in the plan. Slice 10 ports the first use case.
+Principles: 1 (the engine only routes a timeout; the runner enforces it), 2 (a stage's time limit is written in one place, its `timeout` field).
+
+`onTimeout` is checked by `validate` but nothing ever times out. A script that hangs blocks the whole `dispatch` pass, so this comes before the agent stage.
+
+1. A stage gets an optional `timeout`, written as a duration such as `"10m"`. No `timeout` means no limit, as today.
+2. `validate` reports a `timeout` that does not parse or is not above zero, naming the stage. It also reports an `onTimeout` on a stage with no `timeout`, because that rule could never run.
+3. `RunRequest` carries the limit. The shell runner stops the command when the limit passes. It stops the whole process group, because a shell leaves the commands it started running when only the shell is killed.
+4. A runner reports a timeout with its own error. The engine sends the ticket to `onTimeout`, or to `onError` when the stage has no `onTimeout`. A timeout counts as a failure in `failuresInARow`, and the decision says it timed out.
+5. The dry run shows the limit next to `would run`.
+6. Tests, each written first:
+   - `validate` rejects a bad duration, a zero duration, and an `onTimeout` with no `timeout`.
+   - A command that sleeps past its limit returns the timeout error soon after the limit, and a command that finishes in time works as before.
+   - A command that starts a background process is stopped too, and the call does not hang.
+   - The engine sends a timed-out ticket to `onTimeout`, falls back to `onError`, and counts the timeout as a failure.
+   - `stations dispatch` on a copy of the example, with a stage that sleeps for 30 seconds and a limit of 1 second, moves the ticket to the `onTimeout` stage in about a second.
+
+Finished when: `go test ./...` passes and the last test above holds with the real binary.
+
+## Slice 8 - the agent stage  (Claude writes, you review)  [draft: decide the questions first]
+
+Principles: 1 (an agent runner is one more `Runner`; the engine does not change), 3 (choosing a runner by stage kind is its own small piece, in `main.go`).
+
+An `agent` stage runs `claude -p` with the stage's skills. It works like a script stage: it runs in an empty temporary folder and writes `stage-result.json` there.
+
+1. A runner for `agent` stages. It builds a prompt from the ticket id and the stage's skills, runs `claude -p` in the temporary folder, and reads `stage-result.json`. The stage's `settings` are written to `stage-settings.json` in that folder, and the file's path is in `STATIONS_SETTINGS_FILE`. The engine never reads `settings`.
+2. A router that picks the runner by kind: `script` uses the shell runner, `agent` uses the agent runner. A kind with no runner is an error, which sends the ticket to `onError`.
+3. The time limit from slice 7 applies. `validate` requires a `timeout` on every `agent` stage, because an agent that loops would cost money without end.
+4. Tests, each written first, with a fake `claude` script first on the path:
+   - The runner calls `claude -p` with a prompt that names the ticket and every skill, in a new empty folder.
+   - The result file is read, including `cost`.
+   - A run that writes no result, or exits with an error, comes back as an error that includes the end of the output.
+   - `stage-settings.json` holds the stage's settings.
+   - A missing `claude` gives an error that says so.
+   - The router sends each kind to its own runner, and an unknown kind to an error.
+   - `validate` rejects an `agent` stage with no `timeout`.
+
+Finished when: `go test ./...` passes. Then check by hand on a throwaway board: an `agent` stage with one small skill moves a ticket, and the cost shows in the result.
+
+Decide before building:
+- What may the headless agent do? Its tool permissions are a safety choice. Start with the narrowest set and let a stage's `settings` widen it.
+- Where does the cost come from: the result file the agent writes, or the output of `claude`? Reading `claude`'s output ties the runner to its format.
+- A CI machine needs `claude` installed and signed in. Slice 10 must cover that.
+
+## Slice 9a - lanes  (Claude writes, you review)  [draft]
+
+Principles: 3 (a lane is a queue; the engine still decides everything and is the only code that moves tickets).
+
+`Lane` is accepted in the config but nothing reads it. A lane is a queue that runs one stage at a time. Stages in different lanes can run together.
+
+1. `Dispatch` runs stage commands in parallel across lanes and one at a time inside a lane. A stage with no lane is in a lane of its own.
+2. Moves and counts stay in one place, so the board and the history never see two writers at once. The runners work in parallel, and their results are applied one by one.
+3. Tests, each written first:
+   - Two stages in different lanes run at the same time. Two in one lane run one after the other.
+   - The decisions come back in the same order as the tickets, whatever order the stages finish in.
+   - Counts and board moves match a run with no lanes.
+   - A panic or error in one lane does not stop the other lanes.
+
+Finished when: `go test ./...` passes, also with the race detector (`go test -race ./...`).
+
+## Slice 9b - budget and hours  (Claude writes, you review)  [draft: decide the questions first]
+
+Principles: 2 (limits are written once, in the config), 3 (the spend record is its own piece, like the history file).
+
+1. The config gets an optional top-level `limits` block: a spend limit per day and the hours the engine may work. No block means no limits.
+2. Outside the hours, `dispatch` does nothing, says so, and exits with 0. The dry run still works.
+3. The engine adds up each result's `cost`. Once the day's spend reaches the limit, it runs no more stages that day. Tickets stay where they are.
+4. Tests, each written first:
+   - Outside the hours, nothing runs and nothing moves.
+   - After a result takes the spend over the limit, the next stage does not run, and the ticket stays put.
+   - Spend is kept between runs and starts again each day.
+   - With no `limits` block, nothing changes.
+
+Finished when: `go test ./...` passes and a run on a copy of the example with a tiny limit stops after the first stage.
+
+Decide before building:
+- Whose day is it: the local time zone or UTC? Which days of the week?
+- Where is spend kept? A file next to the history file works on one computer. A CI run has no disk, so the same question as saved counts applies.
+
+## Slice 10 - install, release and CI  (Claude writes, you review)  [draft: decide the questions first]
+
+Principles: 1 (the files `install` writes are generated from arguments, never hand-written paths), 2 (one list of banned words).
+
+Teammates need a way to try it. This slice also adds the checks the boundary section asks for.
+
+1. `stations install <config> <board> --every <duration>` writes the files that run `dispatch` on a schedule. `--dry-run` prints them and writes nothing. It never starts or loads anything itself.
+2. `stations --version` prints the version set when the binary is built.
+3. CI for this repo runs `go vet`, `go test -race ./...` and the banned-words check. The banned names are in `scripts/banned-words.txt`, which the check skips. A tag builds release binaries.
+4. A generated GitHub workflow (`stations install --github-workflow`) that runs `dispatch` on a schedule. It uses the workflow's concurrency setting, so two runs never overlap, which the lock file cannot do across computers.
+5. Tests, each written first:
+   - The generated scheduler file equals a saved example for given arguments, and holds no path of the machine that made it.
+   - `install --dry-run` writes nothing.
+   - The banned-words check fails on a file with a banned word, passes on clean files, and skips its own list.
+   - The generated workflow sets a concurrency group.
+
+Finished when: `go test ./...` passes, CI is green on a branch, and a teammate can install from a release and run `stations validate` on the example.
+
+Decide before building:
+- Which scheduler first: macOS `launchd` (laptops come first), or the GitHub workflow?
+- How does a CI machine get `gh` and `claude` signed in? As far as I know, the default workflow token cannot reach GitHub Projects, so this needs a personal or app token. Check it before relying on it.
+
+## Slice 11 - port the first use case  (you decide, Claude helps)  [draft]
+
+Principles: the boundary section. The port lives in the use-case repo, on its own branch, never in this repo.
+
+1. Write the forms factory's `stations.json` from `~/Deque/ai-plans/software-factory/factory-build-plan.md`. Its scripts and skills stay in the use-case repo.
+2. `stations validate` and `stations graph` pass on it, and the diagram matches the plan.
+3. Run `stations dispatch --dry-run` on the real board, and run the old dispatcher's dry run on the same board. Compare the decisions ticket by ticket.
+4. Each difference becomes one of two things: a fix in the use case's config, or a change to this engine's extension points, with a test and no use-case word in it.
+5. The old dispatcher keeps running real tickets the whole time.
+
+Finished when: the two dry runs agree on the same board for the number of days you choose. The new engine replaces the old dispatcher only after you say so.
+
+## Later (not planned as slices)
+
+- Accept a project name as well as a number in `github:<owner>/<project>`, with an error when it matches zero or several projects.
+- Keep saved counts, spend and the lock on the board, so a CI run needs no local disk.
+- Parallel branches as child tickets, because a ticket has one column today.
+- The stage `trigger` field (`every-dispatch`), `boardFields`, and a command to set a person's outcome.
