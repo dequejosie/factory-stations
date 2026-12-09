@@ -366,7 +366,7 @@ Principles: 1 (the runners get a folder from a small piece and do not know how i
 
 Today every stage command runs in a new empty folder that is deleted after the run. A flow that changes code needs the code. A working folder is one folder per ticket, with one git worktree (a second checkout of a repo, on its own branch) for each repo in the config.
 
-1. A top-level `repos` in `stations.json`: a list of repo names, such as `["axe-extension", "walnut"]`, and a top-level `reposDir`, the folder that holds the clones. `validate` requires `reposDir` when `repos` is set, and rejects a repeated name.
+1. A top-level `repos` in `stations.json`: a list of repo names, such as `["axe-extension", "walnut"]`, a top-level `reposDir`, the folder that holds the clones, and a top-level `workRoot`, the folder that holds the ticket folders. `validate` requires `reposDir` and `workRoot` when `repos` is set, and rejects a repeated name.
 2. A piece that makes the ticket's folder `<workRoot>/<ticket>/` with one worktree per repo at `<workRoot>/<ticket>/<repo>`, each on a branch named after the ticket. It makes them the first time any stage runs for the ticket and reuses them after that. It fails with the repo name when a clone is missing or the branch already exists.
 3. Every stage command (script or agent) runs in the ticket's folder when `repos` is set, and in a new empty folder when it is not. `stage-result.json` and `stage-settings.json` still go in a new temporary folder, and their paths are in `STATIONS_RESULT_FILE` and `STATIONS_SETTINGS_FILE`. Nothing stage-owned is written into the repos.
 4. The folder paths are in `STATIONS_REPOS_DIR_<NAME>` for each repo, and the agent prompt lists them.
@@ -378,7 +378,7 @@ Today every stage command runs in a new empty folder that is deleted after the r
    - A command runs in the ticket's folder when `repos` is set, and in an empty folder when it is not.
    - The result and settings files are not inside any repo.
    - The folder is removed on `done`, and kept with a report when a worktree has uncommitted changes.
-   - `validate` rejects `repos` with no `reposDir`, and a repeated repo name.
+   - `validate` rejects `repos` with no `reposDir` or no `workRoot`, and a repeated repo name.
 
 Finished when: `go test ./...` passes. Then check by hand on a throwaway board with two small repos: an `agent` stage edits a file in each, a `script` stage sees both edits, and the folder is gone after `done`.
 
