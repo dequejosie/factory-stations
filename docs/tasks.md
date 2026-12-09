@@ -360,6 +360,36 @@ Decided:
 - Hand testing uses Claude Code only for now. It passed: a ticket moved through an `agent` stage. The result's `cost` reaches the engine but nothing stores it yet, so slice 9b must record it. A second headless tool is not tried yet, so do not claim provider-neutral until one is.
 - A CI machine needs the chosen AI tool installed and signed in. Slice 10 must cover that.
 
+## Slice 8b - a working folder per ticket  (Claude writes, you review)  [not started, draft: decide the questions first]
+
+Principles: 1 (the runners get a folder from a small piece and do not know how it was made), 3 (making and removing a ticket's folder is its own piece, not part of the engine or the runners), 4 (one `repos` list for the whole flow; merge order and per-stage repos are left for later).
+
+Today every stage command runs in a new empty folder that is deleted after the run. A flow that changes code needs the code. A working folder is one folder per ticket, with one git worktree (a second checkout of a repo, on its own branch) for each repo in the config.
+
+1. A top-level `repos` in `stations.json`: a list of repo names, such as `["axe-extension", "walnut"]`, and a top-level `reposDir`, the folder that holds the clones. `validate` requires `reposDir` when `repos` is set, and rejects a repeated name.
+2. A piece that makes the ticket's folder `<workRoot>/<ticket>/` with one worktree per repo at `<workRoot>/<ticket>/<repo>`, each on a branch named after the ticket. It makes them the first time any stage runs for the ticket and reuses them after that. It fails with the repo name when a clone is missing or the branch already exists.
+3. Every stage command (script or agent) runs in the ticket's folder when `repos` is set, and in a new empty folder when it is not. `stage-result.json` and `stage-settings.json` still go in a new temporary folder, and their paths are in `STATIONS_RESULT_FILE` and `STATIONS_SETTINGS_FILE`. Nothing stage-owned is written into the repos.
+4. The folder paths are in `STATIONS_REPOS_DIR_<NAME>` for each repo, and the agent prompt lists them.
+5. The prompt for an agent stage also holds the ticket's title and body, so the agent does not have to fetch the issue.
+6. The ticket's folder is removed when the ticket reaches a `done` stage. Removing a worktree with uncommitted changes is refused and reported, never forced.
+7. Tests, each written first, using real git in a temporary folder with throwaway repos:
+   - A worktree is made for each repo, on a branch named after the ticket.
+   - A second stage for the same ticket reuses the folder and sees the first stage's files.
+   - A missing clone, or a branch that already exists, gives an error naming the repo.
+   - A command runs in the ticket's folder when `repos` is set, and in an empty folder when it is not.
+   - The result and settings files are not inside any repo.
+   - The folder is removed on `done`, and kept with a report when a worktree has uncommitted changes.
+   - `validate` rejects `repos` with no `reposDir`, and a repeated repo name.
+   - The prompt holds the ticket's title and body.
+
+Finished when: `go test ./...` passes. Then check by hand on a throwaway board with two small repos: an `agent` stage edits a file in each, a `script` stage sees both edits, and the folder is gone after `done`.
+
+Decide before building:
+- Where is `workRoot`? A folder outside every clone, such as `~/Deque/work`, set in the config or defaulted.
+- Does the engine need to give the runner a ticket title and body? The board interface may not carry them yet; the GitHub board would have to read them.
+- A stale clone gives stale code. Should the piece run `git fetch` and base the branch on the repo's default branch, or leave that to the person?
+- What happens to the branches and the folder when a ticket goes to a `human` stage and waits for days? Keep them until `done`.
+
 ## Slice 9a - lanes  (Claude writes, you review)  [not started, draft]
 
 Principles: 3 (a lane is a queue; the engine still decides everything and is the only code that moves tickets).
