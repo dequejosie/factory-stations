@@ -10,7 +10,7 @@ func TestKindInfoDescribesEachKind(t *testing.T) {
 		kind Kind
 		want KindInfo
 	}{
-		{KindAgent, KindInfo{Role: RunsByItself, NeedsSkills: true}},
+		{KindAgent, KindInfo{Role: RunsByItself, NeedsSkills: true, NeedsAgentCommand: true, NeedsTimeout: true, NeedsCheckBeforeDone: true}},
 		{KindScript, KindInfo{Role: RunsByItself, NeedsRun: true}},
 		{KindHuman, KindInfo{Role: WaitsForPerson}},
 		{KindDone, KindInfo{Role: Finishes}},

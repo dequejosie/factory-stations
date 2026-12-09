@@ -4,15 +4,18 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/dequejosie/factory-stations/internal/expr"
 )
 
 // Validate reports every problem it finds, one per line, so a person can fix them in one pass.
-func Validate(stages []Stage) error {
+func Validate(config Config) error {
+	stages := config.Stages
 	if len(stages) == 0 {
 		return errors.New("no stages")
 	}
 
-	v := validator{stages: stages, byID: map[string]Stage{}, columnOwner: map[string]string{}}
+	v := validator{agentCommand: config.AgentCommand, stages: stages, byID: map[string]Stage{}, columnOwner: map[string]string{}}
 	for i, stage := range stages {
 		v.checkIdentity(i, stage)
 	}
@@ -24,10 +27,11 @@ func Validate(stages []Stage) error {
 }
 
 type validator struct {
-	stages      []Stage
-	byID        map[string]Stage
-	columnOwner map[string]string
-	errs        []error
+	agentCommand string
+	stages       []Stage
+	byID         map[string]Stage
+	columnOwner  map[string]string
+	errs         []error
 }
 
 func (v *validator) addf(format string, args ...any) {
@@ -64,6 +68,13 @@ func (v *validator) checkStage(stage Stage) {
 		v.addf("stage %q: kind %s needs run", stage.ID, stage.Kind)
 	}
 
+	if info.NeedsAgentCommand && v.agentCommand == "" {
+		v.addf("stage %q: kind %s needs agentCommand", stage.ID, stage.Kind)
+	}
+	if info.NeedsTimeout && stage.Timeout == "" {
+		v.addf("stage %q: kind %s needs a timeout", stage.ID, stage.Kind)
+	}
+
 	v.checkMaxAttempts(stage)
 	v.checkTimeout(stage)
 
@@ -76,9 +87,30 @@ func (v *validator) checkStage(stage Stage) {
 			continue
 		}
 		v.checkManualEntry(stage, fmt.Sprintf("transition %d", i+1), transition.To)
+		if info.NeedsCheckBeforeDone {
+			v.checkSuccessIsChecked(stage, transition)
+		}
 	}
 	v.checkFallback(stage, "onError", stage.OnError)
 	v.checkFallback(stage, "onTimeout", stage.OnTimeout)
+}
+
+func (v *validator) checkSuccessIsChecked(stage Stage, transition Transition) {
+	if role, _ := v.byID[transition.To].Role(); role != Finishes {
+		return
+	}
+	condition, err := transition.Condition()
+	if err != nil {
+		return
+	}
+	afterSuccess := expr.Env{
+		VarOutcome:        expr.Text(OutcomeSucceeded),
+		VarAttempts:       expr.Number(1),
+		VarFailuresInARow: expr.Number(0),
+	}
+	if condition.Eval(afterSuccess) {
+		v.addf("stage %q: an agent's success cannot go straight to done stage %q; a script or human stage must check the work first", stage.ID, transition.To)
+	}
 }
 
 func (v *validator) checkMaxAttempts(stage Stage) {

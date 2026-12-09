@@ -1,7 +1,8 @@
 {
+  "agentCommand": "claude -p \"$STATIONS_PROMPT\"",
   "stages": [
     { "id": "draft",  "name": "Draft",  "kind": "agent", "column": "Draft",
-      "skills": ["write-draft"], "transitions": [ { "when": "outcome == 'succeeded'", "to": "review" } ],
+      "skills": ["write-draft"], "timeout": "10m", "transitions": [ { "when": "outcome == 'succeeded'", "to": "review" } ],
       "onError": "needs-attention" },
     { "id": "review", "name": "Review", "kind": "human", "column": "Review",
       "transitions": [ { "when": "outcome == 'approved'", "to": "done" } ] },

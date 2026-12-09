@@ -9,7 +9,7 @@ import (
 )
 
 func TestMermaidMatchesGoldenFile(t *testing.T) {
-	stages, err := config.Load("../../testdata/good.json")
+	loaded, err := config.Load("../../testdata/good.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +18,7 @@ func TestMermaidMatchesGoldenFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := Mermaid(stages); got != string(want) {
+	if got := Mermaid(loaded.Stages); got != string(want) {
 		t.Errorf("Mermaid() =\n%s\nwant\n%s", got, want)
 	}
 }

@@ -81,21 +81,22 @@ func validate(path string, stdout, stderr io.Writer) int {
 }
 
 func drawGraph(path string, stdout, stderr io.Writer) int {
-	stages, err := config.Load(path)
+	loaded, err := config.Load(path)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	fmt.Fprint(stdout, graph.Mermaid(stages))
+	fmt.Fprint(stdout, graph.Mermaid(loaded.Stages))
 	return exitOK
 }
 
 func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
-	stages, err := config.Load(configPath)
+	loaded, err := config.Load(configPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
+	stages := loaded.Stages
 	source, err := resolveBoard(boardArg, github)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -111,7 +112,7 @@ func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, githu
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	if saved.ConfigChanged(config.Fingerprint(stages)) {
+	if saved.ConfigChanged(config.Fingerprint(loaded)) {
 		fmt.Fprintln(stdout, configChangedNote+"; a real dispatch would refuse without --accept-config")
 	}
 	fmt.Fprint(stdout, engine.Plan(stages, tickets, saved.Counts))
@@ -127,11 +128,12 @@ func listTickets(source boardSource) ([]board.Ticket, error) {
 }
 
 func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.Writer, github githubboard.Client) int {
-	stages, err := config.Load(configPath)
+	loaded, err := config.Load(configPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
+	stages := loaded.Stages
 	source, err := resolveBoard(boardArg, github)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -164,7 +166,7 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	fingerprint := config.Fingerprint(stages)
+	fingerprint := config.Fingerprint(loaded)
 	if saved.ConfigChanged(fingerprint) && !acceptConfig {
 		fmt.Fprintln(stderr, configChangedNote+"; nothing was run. Check the change, then run again with --accept-config")
 		return exitInvalid
@@ -196,11 +198,12 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 }
 
 func initBoard(configPath, boardArg string, dryRun bool, stdout, stderr io.Writer, github githubboard.Client) int {
-	stages, err := config.Load(configPath)
+	loaded, err := config.Load(configPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
+	stages := loaded.Stages
 	if !strings.HasPrefix(boardArg, githubPrefix) {
 		fmt.Fprintf(stderr, "init only works on a GitHub project: write it as %s\n", githubForm)
 		return exitInvalid

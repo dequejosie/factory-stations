@@ -1,0 +1,7 @@
+{
+  "stages": [
+    { "id": "gate", "name": "Gate", "kind": "agent", "column": "Gate", "skills": ["check"], "timeout": "10m",
+      "transitions": [ { "when": "outcome == 'succeeded'", "to": "help" } ] },
+    { "id": "help", "name": "Help", "kind": "human", "column": "Help" }
+  ]
+}

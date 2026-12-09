@@ -27,6 +27,9 @@ type Transition struct {
 	To   string `json:"to"`
 }
 
+// OutcomeSucceeded is the outcome a stage reports when its work went fine.
+const OutcomeSucceeded = "succeeded"
+
 // The variables a transition's `when` may use. The engine fills them in when it evaluates a condition.
 const (
 	VarOutcome        = "outcome"
@@ -103,33 +106,42 @@ func (s Stage) Exits() []Exit {
 	return exits
 }
 
-func Load(path string) ([]Stage, error) {
+// Config is the whole stations.json file.
+type Config struct {
+	// AgentCommand is the shell command an agent stage runs. It reads its prompt from STATIONS_PROMPT.
+	AgentCommand string  `json:"agentCommand,omitempty"`
+	Stages       []Stage `json:"stages"`
+}
+
+func Load(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return Config{}, err
 	}
 
-	var file struct {
-		Stages []Stage `json:"stages"`
-	}
+	var file Config
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&file); err != nil {
-		return nil, err
+		return Config{}, err
 	}
-	if err := Validate(file.Stages); err != nil {
-		return nil, err
+	if err := Validate(file); err != nil {
+		return Config{}, err
 	}
-	return file.Stages, nil
+	return file, nil
 }
 
-// Fingerprint hashes the whole stage list, so a changed config can be noticed.
+// Fingerprint hashes the whole config, so a changed config can be noticed.
 // Setting values are compacted by the encoder, so spacing in a settings value does not change the hash.
 // History files keep this hash between versions, so a new optional Stage field needs omitempty.
-func Fingerprint(stages []Stage) string {
-	encoded, err := json.Marshal(stages)
+// A config with no agentCommand hashes only its stages, as the first history files did.
+func Fingerprint(config Config) string {
+	encoded, err := json.Marshal(config.Stages)
 	if err != nil {
 		panic(fmt.Sprintf("a parsed stage list always encodes: %v", err))
+	}
+	if config.AgentCommand != "" {
+		encoded = append(encoded, config.AgentCommand...)
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(encoded))
 }

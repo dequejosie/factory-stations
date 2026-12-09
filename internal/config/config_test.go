@@ -10,10 +10,11 @@ import (
 )
 
 func TestLoadReturnsStagesInOrder(t *testing.T) {
-	stages, err := Load("../../testdata/good.json")
+	loaded, err := Load("../../testdata/good.json")
 	if err != nil {
 		t.Fatalf("failed to load stages: %v", err)
 	}
+	stages := loaded.Stages
 
 	wantIDs := []string{"draft", "review", "needs-attention", "done"}
 	if len(stages) != len(wantIDs) {
@@ -49,6 +50,9 @@ func TestLoadRejectsInvalidConfigs(t *testing.T) {
 		{"timeout that is not a duration", "timeout-not-a-duration.json", `stage "gate": timeout "ten minutes" is not a duration such as "10m"`},
 		{"timeout of zero", "timeout-zero.json", `stage "gate": timeout must be above zero`},
 		{"onTimeout without a timeout", "on-timeout-without-timeout.json", `stage "gate": onTimeout needs a timeout, or it can never run`},
+		{"agent stage without an agentCommand", "agent-without-command.json", `stage "gate": kind agent needs agentCommand`},
+		{"agent stage without a timeout", "agent-without-timeout.json", `stage "gate": kind agent needs a timeout`},
+		{"agent stage straight to done", "agent-straight-to-done.json", `stage "gate": an agent's success cannot go straight to done stage "done"`},
 		{"no stages", "no-stages.json", `no stages`},
 		{"misspelled key", "unknown-key.json", `unknown field "transitons"`},
 	}
@@ -113,6 +117,10 @@ func TestTransitionConditionKnowsTheVariablesAWhenMayUse(t *testing.T) {
 	}
 }
 
+func fingerprintConfig() Config {
+	return Config{Stages: fingerprintStages()}
+}
+
 func fingerprintStages() []Stage {
 	return []Stage{
 		{ID: "draft", Kind: KindScript, Column: "Draft", Run: "write",
@@ -124,14 +132,14 @@ func fingerprintStages() []Stage {
 }
 
 func TestFingerprintIsTheSameForTheSameStages(t *testing.T) {
-	if Fingerprint(fingerprintStages()) != Fingerprint(fingerprintStages()) {
+	if Fingerprint(fingerprintConfig()) != Fingerprint(fingerprintConfig()) {
 		t.Error("the same stages gave two different fingerprints")
 	}
 }
 
 func TestFingerprintOfAFixedConfigNeverChanges(t *testing.T) {
 	const savedInEveryHistoryFile = "95d3b740214d93dff753b9c72af9ff4279c6020d112c650bf703e4ff74264700"
-	if got := Fingerprint(fingerprintStages()); got != savedInEveryHistoryFile {
+	if got := Fingerprint(fingerprintConfig()); got != savedInEveryHistoryFile {
 		t.Errorf("Fingerprint() = %s, want %s. The stage encoding changed, so every saved history would refuse its config. "+
 			"Give a new optional field omitempty", got, savedInEveryHistoryFile)
 	}
@@ -145,11 +153,11 @@ func TestFingerprintChangesWhenAnyPartOfAStageChanges(t *testing.T) {
 		"a column":        func(s []Stage) { s[1].Column = "Finished" },
 		"the stage order": func(s []Stage) { s[0], s[1] = s[1], s[0] },
 	}
-	original := Fingerprint(fingerprintStages())
+	original := Fingerprint(fingerprintConfig())
 	for name, change := range changes {
-		stages := fingerprintStages()
-		change(stages)
-		if Fingerprint(stages) == original {
+		changed := fingerprintConfig()
+		change(changed.Stages)
+		if Fingerprint(changed) == original {
 			t.Errorf("changing %s did not change the fingerprint", name)
 		}
 	}
@@ -172,5 +180,29 @@ func TestTimeoutLimitParsesTheDuration(t *testing.T) {
 	}
 	if limit, err := (Stage{}).TimeoutLimit(); err != nil || limit != 0 {
 		t.Errorf("TimeoutLimit() with none set = %v, %v, want 0 (no limit)", limit, err)
+	}
+}
+
+func TestFingerprintChangesWhenTheAgentCommandChanges(t *testing.T) {
+	withCommand := fingerprintConfig()
+	withCommand.AgentCommand = "claude -p \"$STATIONS_PROMPT\""
+
+	if Fingerprint(withCommand) == Fingerprint(fingerprintConfig()) {
+		t.Error("adding an agentCommand did not change the fingerprint")
+	}
+}
+
+func TestAnAgentStageMayGoToDoneThroughAScriptStage(t *testing.T) {
+	config := Config{AgentCommand: "ai", Stages: []Stage{
+		{ID: "gate", Kind: KindAgent, Column: "Gate", Skills: []string{"check"}, Timeout: "10m", OnError: "help",
+			Transitions: []Transition{{When: "outcome == 'succeeded'", To: "verify"}}},
+		{ID: "verify", Kind: KindScript, Column: "Verify", Run: "true", OnError: "help",
+			Transitions: []Transition{{When: "outcome == 'succeeded'", To: "done"}}},
+		{ID: "help", Kind: KindHuman, Column: "Help"},
+		{ID: "done", Kind: KindDone, Column: "Done"},
+	}}
+
+	if err := Validate(config); err != nil {
+		t.Errorf("Validate() = %v, want no error", err)
 	}
 }

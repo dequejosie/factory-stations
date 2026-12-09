@@ -12,6 +12,11 @@ type KindInfo struct {
 	Role        Role
 	NeedsSkills bool
 	NeedsRun    bool
+	// NeedsAgentCommand, NeedsTimeout: an agent loops without end if nothing stops it, and costs money while it does.
+	NeedsAgentCommand bool
+	NeedsTimeout      bool
+	// NeedsCheckBeforeDone: the stage's own report of success is a claim, so another stage must check it before a ticket finishes.
+	NeedsCheckBeforeDone bool
 }
 
 // kindTable is the one place that says what each kind means. Everything else asks it through Info.
@@ -19,7 +24,7 @@ var kindTable = []struct {
 	kind Kind
 	info KindInfo
 }{
-	{KindAgent, KindInfo{Role: RunsByItself, NeedsSkills: true}},
+	{KindAgent, KindInfo{Role: RunsByItself, NeedsSkills: true, NeedsAgentCommand: true, NeedsTimeout: true, NeedsCheckBeforeDone: true}},
 	{KindScript, KindInfo{Role: RunsByItself, NeedsRun: true}},
 	{KindHuman, KindInfo{Role: WaitsForPerson}},
 	{KindDone, KindInfo{Role: Finishes}},
