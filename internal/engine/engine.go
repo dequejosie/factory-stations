@@ -42,6 +42,10 @@ type Decision struct {
 	To       string
 	Outcome  string
 	Reason   string
+	// Matched is the `when` that chose the target. It is empty when a fallback (onError) or nothing did.
+	Matched string
+	// Column is the column of To, kept here so an event log needs no stage list.
+	Column string
 }
 
 func (d Decision) String() string {
@@ -127,6 +131,7 @@ func (e *Engine) route(ticket board.Ticket, stage config.Stage, result Result, r
 	targetStage, _ := stageByID(e.stages, decision.To)
 	if err := e.board.Move(ticket.ID, targetStage.Column); err != nil {
 		decision.To = ""
+		decision.Column = ""
 		decision.Reason = fmt.Sprintf("could not move to %q: %v", targetStage.Column, err)
 	}
 	return decision
@@ -134,8 +139,8 @@ func (e *Engine) route(ticket board.Ticket, stage config.Stage, result Result, r
 
 // decide says where a ticket would go. It moves nothing, so the dry run can use it too.
 func decide(stages []config.Stage, ticket board.Ticket, stage config.Stage, result Result, runErr error, counts Counts) Decision {
-	target, reason := chooseTarget(stage, result, runErr, counts)
-	decision := Decision{TicketID: ticket.ID, From: stage.ID, Outcome: result.Outcome, Reason: reason}
+	target, matched, reason := chooseTarget(stage, result, runErr, counts)
+	decision := Decision{TicketID: ticket.ID, From: stage.ID, Outcome: result.Outcome, Reason: reason, Matched: matched}
 	if target == "" {
 		return decision
 	}
@@ -145,14 +150,16 @@ func decide(stages []config.Stage, ticket board.Ticket, stage config.Stage, resu
 		return decision
 	}
 	decision.To = targetStage.ID
+	decision.Column = targetStage.Column
 	return decision
 }
 
 // chooseTarget returns the stage to move to, or "" with a reason when the ticket must stay put.
-// The reason is also set when the target is the onError stage, so a person can see why.
-func chooseTarget(stage config.Stage, result Result, runErr error, counts Counts) (target, reason string) {
+// matched is the `when` that chose the target. The reason is set instead when the target is the onError stage, so a person can see why.
+func chooseTarget(stage config.Stage, result Result, runErr error, counts Counts) (target, matched, reason string) {
 	if runErr != nil {
-		return onErrorTarget(stage, runErr.Error())
+		target, reason = onErrorTarget(stage, runErr.Error())
+		return target, "", reason
 	}
 	env := expr.Env{
 		config.VarOutcome:        expr.Text(result.Outcome),
@@ -162,13 +169,15 @@ func chooseTarget(stage config.Stage, result Result, runErr error, counts Counts
 	for _, transition := range stage.Transitions {
 		condition, err := transition.Condition()
 		if err != nil {
-			return onErrorTarget(stage, fmt.Sprintf("invalid condition %q: %v", transition.When, err))
+			target, reason = onErrorTarget(stage, fmt.Sprintf("invalid condition %q: %v", transition.When, err))
+			return target, "", reason
 		}
 		if condition.Eval(env) {
-			return transition.To, ""
+			return transition.To, transition.When, ""
 		}
 	}
-	return onErrorTarget(stage, fmt.Sprintf("no transition matches outcome %q", result.Outcome))
+	target, reason = onErrorTarget(stage, fmt.Sprintf("no transition matches outcome %q", result.Outcome))
+	return target, "", reason
 }
 
 func onErrorTarget(stage config.Stage, reason string) (target, why string) {

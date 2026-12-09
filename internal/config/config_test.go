@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,5 +104,39 @@ func TestTransitionConditionKnowsTheVariablesAWhenMayUse(t *testing.T) {
 	}
 	if _, err := (Transition{When: "priority > 1"}).Condition(); err == nil {
 		t.Error("Condition() accepted a variable no stage result provides")
+	}
+}
+
+func fingerprintStages() []Stage {
+	return []Stage{
+		{ID: "draft", Kind: KindScript, Column: "Draft", Run: "write",
+			Skills:      []string{"write-draft"},
+			Settings:    map[string]json.RawMessage{"threshold": json.RawMessage(`3`)},
+			Transitions: []Transition{{When: "outcome == 'succeeded'", To: "done"}}},
+		{ID: "done", Kind: KindDone, Column: "Done"},
+	}
+}
+
+func TestFingerprintIsTheSameForTheSameStages(t *testing.T) {
+	if Fingerprint(fingerprintStages()) != Fingerprint(fingerprintStages()) {
+		t.Error("the same stages gave two different fingerprints")
+	}
+}
+
+func TestFingerprintChangesWhenAnyPartOfAStageChanges(t *testing.T) {
+	changes := map[string]func(stages []Stage){
+		"a transition":    func(s []Stage) { s[0].Transitions[0].When = "outcome == 'failed'" },
+		"a skill name":    func(s []Stage) { s[0].Skills = []string{"other-skill"} },
+		"a setting":       func(s []Stage) { s[0].Settings["threshold"] = json.RawMessage(`4`) },
+		"a column":        func(s []Stage) { s[1].Column = "Finished" },
+		"the stage order": func(s []Stage) { s[0], s[1] = s[1], s[0] },
+	}
+	original := Fingerprint(fingerprintStages())
+	for name, change := range changes {
+		stages := fingerprintStages()
+		change(stages)
+		if Fingerprint(stages) == original {
+			t.Errorf("changing %s did not change the fingerprint", name)
+		}
 	}
 }

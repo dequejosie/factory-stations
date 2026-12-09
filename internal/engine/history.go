@@ -16,24 +16,51 @@ type Counts struct {
 // History holds the counts for each ticket and stage: ticket id, then stage id.
 type History map[string]map[string]Counts
 
-// LoadHistory reads saved counts. A missing file means nothing has run yet, so the history is empty.
-func LoadHistory(path string) (History, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return History{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	history := History{}
-	if err := json.Unmarshal(data, &history); err != nil {
-		return nil, err
-	}
-	return history, nil
+// Saved is everything the history file holds: the counts, and the fingerprint of the config that produced them.
+type Saved struct {
+	ConfigFingerprint string  `json:"configFingerprint"`
+	Counts            History `json:"counts"`
 }
 
-func (h History) Save(path string) error {
-	data, err := json.MarshalIndent(h, "", "  ")
+// ConfigChanged is true when tickets have already run under a different config.
+// An empty history, or an older file that stored no fingerprint, accepts any config.
+func (s Saved) ConfigChanged(fingerprint string) bool {
+	return len(s.Counts) > 0 && s.ConfigFingerprint != "" && s.ConfigFingerprint != fingerprint
+}
+
+// LoadSaved reads the history file. A missing file means nothing has run yet, so it is empty.
+func LoadSaved(path string) (Saved, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Saved{Counts: History{}}, nil
+	}
+	if err != nil {
+		return Saved{}, err
+	}
+	var saved Saved
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return Saved{}, err
+	}
+	if saved.Counts == nil && saved.ConfigFingerprint == "" {
+		return loadOlderFile(data)
+	}
+	if saved.Counts == nil {
+		saved.Counts = History{}
+	}
+	return saved, nil
+}
+
+// loadOlderFile reads the first file format, which held only the counts.
+func loadOlderFile(data []byte) (Saved, error) {
+	counts := History{}
+	if err := json.Unmarshal(data, &counts); err != nil {
+		return Saved{}, err
+	}
+	return Saved{Counts: counts}, nil
+}
+
+func (s Saved) Save(path string) error {
+	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}

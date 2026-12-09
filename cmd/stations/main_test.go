@@ -175,11 +175,11 @@ func TestDispatchRunsStagesMovesTicketsAndSavesTheBoardAndCounts(t *testing.T) {
 	if columns["post-1"] != "Review" || columns["post-2"] != "Published" || columns["post-3"] != "Review" {
 		t.Errorf("columns on the saved board = %v", columns)
 	}
-	history, err := engine.LoadHistory(filepath.Join(filepath.Dir(boardPath), "board.history.json"))
+	history, err := engine.LoadSaved(filepath.Join(filepath.Dir(boardPath), "board.history.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := history["post-1"]["write"].Attempts; got != 1 {
+	if got := history.Counts["post-1"]["write"].Attempts; got != 1 {
 		t.Errorf("saved attempts for post-1 in write = %d, want 1", got)
 	}
 }
@@ -334,5 +334,111 @@ func TestDispatchReleasesTheLockWhenTheRunFails(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(boardPath), "board.lock")); err == nil {
 		t.Error("the lock file is still there after a failed run")
+	}
+}
+
+func changeOneCondition(t *testing.T, configPath string) {
+	t.Helper()
+	config, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Dir(configPath), "factory.json",
+		strings.Replace(string(config), "outcome == 'approved'", "outcome == 'accepted'", 1))
+}
+
+func TestDispatchStoresTheConfigFingerprintAndKeepsGoingWhenItIsTheSame(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+
+	runCommand("dispatch", configPath, boardPath)
+	code, _, stderr := runCommand("dispatch", configPath, boardPath)
+
+	if code != 0 {
+		t.Fatalf("second run: exit code = %d (stderr: %q)", code, stderr)
+	}
+	saved, err := engine.LoadSaved(filepath.Join(filepath.Dir(boardPath), "board.history.json"))
+	if err != nil || saved.ConfigFingerprint == "" {
+		t.Errorf("saved = %+v, %v, want a stored fingerprint", saved, err)
+	}
+}
+
+func TestDispatchRefusesAChangedConfigAndChangesNothing(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	runCommand("dispatch", configPath, boardPath)
+	changeOneCondition(t, configPath)
+	columnsBefore := columnsOnBoard(t, boardPath)
+
+	code, _, stderr := runCommand("dispatch", configPath, boardPath)
+
+	if code != 1 || !strings.Contains(stderr, "config changed") || !strings.Contains(stderr, "--accept-config") {
+		t.Errorf("exit code = %d, stderr = %q, want 1 and a message about the changed config", code, stderr)
+	}
+	if got := columnsOnBoard(t, boardPath)["post-1"]; got != columnsBefore["post-1"] {
+		t.Errorf("post-1 moved to %q although the run was refused", got)
+	}
+}
+
+func TestDispatchWithAcceptConfigGoesOnAndStoresTheNewFingerprint(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	runCommand("dispatch", configPath, boardPath)
+	changeOneCondition(t, configPath)
+
+	code, _, stderr := runCommand("dispatch", "--accept-config", configPath, boardPath)
+	again, _, _ := runCommand("dispatch", configPath, boardPath)
+
+	if code != 0 || again != 0 {
+		t.Errorf("exit codes = %d, %d, want 0 and 0 (stderr: %q)", code, again, stderr)
+	}
+}
+
+func TestDispatchAcceptsAnyConfigWhenNothingHasRunYet(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, `{"tickets":[]}`)
+	runCommand("dispatch", configPath, boardPath)
+	changeOneCondition(t, configPath)
+
+	if code, _, stderr := runCommand("dispatch", configPath, boardPath); code != 0 {
+		t.Errorf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+}
+
+func TestDryRunReportsAChangedConfigExitsZeroAndWritesNothing(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	runCommand("dispatch", configPath, boardPath)
+	changeOneCondition(t, configPath)
+	historyPath := filepath.Join(filepath.Dir(boardPath), "board.history.json")
+	before, _ := os.ReadFile(historyPath)
+
+	code, stdout, _ := runCommand("dispatch", "--dry-run", configPath, boardPath)
+
+	if code != 0 || !strings.Contains(stdout, "config changed") {
+		t.Errorf("exit code = %d, stdout = %q, want 0 and a note about the changed config", code, stdout)
+	}
+	if after, _ := os.ReadFile(historyPath); string(after) != string(before) {
+		t.Error("the dry run changed the history file")
+	}
+}
+
+func TestDispatchLogsEachDecisionWithTheConditionThatMatched(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+
+	runCommand("dispatch", configPath, boardPath)
+
+	log, err := os.ReadFile(filepath.Join(filepath.Dir(boardPath), "board.events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], `"matched":"outcome == 'succeeded'"`) || !strings.Contains(lines[0], `"column":"Review"`) {
+		t.Errorf("event log = %q, want one line naming the matched condition and the column", log)
+	}
+}
+
+func TestDryRunWritesNoEventLog(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+
+	runCommand("dispatch", "--dry-run", configPath, boardPath)
+
+	if _, err := os.Stat(filepath.Join(filepath.Dir(boardPath), "board.events.jsonl")); err == nil {
+		t.Error("a dry run wrote an event log")
 	}
 }

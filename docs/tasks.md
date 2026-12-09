@@ -5,7 +5,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 
 ## Where things stand
 
-**Done** means the code is built with its tests and `go test ./...` passes (last run 2026-12-02). **Not started** means the slice is only a plan: there is no code for it yet.
+**Done** means the code is built with its tests and `go test ./...` passes (last run 2026-12-09). **Not started** means the slice is only a plan: there is no code for it yet.
 
 | Slice | What | Status |
 |---|---|---|
@@ -17,7 +17,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 5 | real `dispatch` | done |
 | 6a | one run at a time | done |
 | 6 | GitHub board | done, and checked by hand |
-| 6b | history file records the config and each decision | not started, new |
+| 6b | history file records the config and each decision | done |
 | 6c | an attempt limit the engine applies | not started, new |
 | 7 | a time limit for stage commands | not started |
 | 8 | the agent stage | not started |
@@ -93,6 +93,7 @@ factory-stations/
   internal/board/             the Board interface + an in-memory board for tests (slice 3)
   internal/githubboard/       a board kept on a GitHub project (slice 6)
   internal/lockfile/          one dispatch at a time on this computer (slice 6a)
+  internal/eventlog/          one JSON line per decision (slice 6b)
   internal/atomicfile/        saves a file so a crash never leaves half of it
   internal/expr/              the `when` condition language
   testdata/                   example configs, good and bad
@@ -261,7 +262,7 @@ Kept open on purpose, because a team will later run this in CI:
 
 Checked by hand: adding Status options through the API keeps the Status of items that already have one, as long as the existing options are sent with their ids. So `init` does not refuse on a project with items.
 
-## Slice 6b - the history file records the config and each decision  (Claude writes, you review)  [not started, draft]
+## Slice 6b - the history file records the config and each decision  (Claude writes, you review)  [done]
 
 Principles: 2 (the history file already has one reader and writer; the config hash and the event log go through the same one), 3 (hashing the config is its own small piece), 4 (the history may later live on the board for CI, so keep it behind that one function).
 
@@ -280,9 +281,10 @@ A renamed column or a changed `when` in the middle of a ticket's life can send t
 
 Finished when: `go test ./...` passes, and changing one `when` in a copy of the example makes the next `dispatch` refuse.
 
-Decide before building:
-- Should a change to a skill's own file count? The engine does not know where skills live. One option: a use case may give a `fingerprint` command in the config, and its output is added to the hash. Until then, only the skill names count.
-- The event log grows without end. Leave that until it hurts, or cap it now?
+Decided while building (both can change later):
+- Only skill names count in the hash, not the skill files, because the engine does not know where skills live. A `fingerprint` command in the config could add that later.
+- The event log has no cap. Leave it until it hurts.
+- The history file is now `{"configFingerprint": ..., "counts": ...}`. A file in the old format (counts only) is still read, and gets a fingerprint on the next run.
 
 ## Slice 6c - an attempt limit the engine applies  (Claude writes, you review)  [not started, draft]
 

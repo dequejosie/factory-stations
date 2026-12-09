@@ -2,7 +2,9 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 
 	"github.com/dequejosie/factory-stations/internal/expr"
@@ -96,4 +98,14 @@ func Load(path string) ([]Stage, error) {
 		return nil, err
 	}
 	return file.Stages, nil
+}
+
+// Fingerprint hashes the whole stage list, so a changed config can be noticed.
+// Setting values are compacted by the encoder, so spacing in a settings value does not change the hash.
+func Fingerprint(stages []Stage) string {
+	encoded, err := json.Marshal(stages)
+	if err != nil {
+		panic(fmt.Sprintf("a parsed stage list always encodes: %v", err))
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(encoded))
 }

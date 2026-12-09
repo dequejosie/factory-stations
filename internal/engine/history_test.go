@@ -6,38 +6,77 @@ import (
 	"testing"
 )
 
-func TestLoadHistoryOfAMissingFileIsEmpty(t *testing.T) {
-	history, err := LoadHistory(filepath.Join(t.TempDir(), "none.history.json"))
+func TestLoadSavedOfAMissingFileIsEmpty(t *testing.T) {
+	saved, err := LoadSaved(filepath.Join(t.TempDir(), "none.history.json"))
 
-	if err != nil || len(history) != 0 {
-		t.Errorf("LoadHistory() = %v, %v, want empty and no error", history, err)
+	if err != nil || len(saved.Counts) != 0 || saved.ConfigFingerprint != "" {
+		t.Errorf("LoadSaved() = %+v, %v, want empty and no error", saved, err)
 	}
 }
 
-func TestHistoryCanBeSavedAndLoadedAgain(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "board.history.json")
-	history := History{"T-1": {"draft": Counts{Attempts: 3, FailuresInARow: 2}}}
-
-	if err := history.Save(path); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := LoadHistory(path)
-
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := loaded["T-1"]["draft"]; got != (Counts{Attempts: 3, FailuresInARow: 2}) {
-		t.Errorf("loaded counts = %+v", got)
-	}
-}
-
-func TestLoadHistoryRejectsAFileThatIsNotJSON(t *testing.T) {
+func TestLoadSavedRejectsAFileThatIsNotJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "broken.json")
 	if err := os.WriteFile(path, []byte("not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := LoadHistory(path); err == nil {
-		t.Error("LoadHistory() of a broken file returned no error")
+	if _, err := LoadSaved(path); err == nil {
+		t.Error("LoadSaved() of a broken file returned no error")
+	}
+}
+
+func TestSavedFingerprintAndCountsCanBeSavedAndLoadedAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.history.json")
+	saved := Saved{ConfigFingerprint: "abc", Counts: History{"T-1": {"draft": Counts{Attempts: 2}}}}
+
+	if err := saved.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadSaved(path)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.ConfigFingerprint != "abc" || loaded.Counts["T-1"]["draft"].Attempts != 2 {
+		t.Errorf("loaded = %+v", loaded)
+	}
+}
+
+func TestLoadSavedReadsTheOlderFileThatHeldOnlyCounts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.history.json")
+	if err := os.WriteFile(path, []byte(`{"T-1":{"draft":{"attempts":2,"failuresInARow":1}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := LoadSaved(path)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.ConfigFingerprint != "" || loaded.Counts["T-1"]["draft"].Attempts != 2 {
+		t.Errorf("loaded = %+v, want the old counts and no fingerprint", loaded)
+	}
+}
+
+func TestChangedConfigIsOnlyRefusedWhenSomethingHasRun(t *testing.T) {
+	tests := []struct {
+		name  string
+		saved Saved
+		want  bool
+	}{
+		{"same fingerprint", Saved{ConfigFingerprint: "abc", Counts: History{"T-1": {}}}, false},
+		{"different fingerprint", Saved{ConfigFingerprint: "abc", Counts: History{"T-1": {}}}, true},
+		{"empty history", Saved{ConfigFingerprint: "abc"}, false},
+		{"older file with no fingerprint", Saved{Counts: History{"T-1": {}}}, false},
+	}
+	current := map[string]string{"same fingerprint": "abc"}
+	for _, test := range tests {
+		fingerprint := current[test.name]
+		if fingerprint == "" {
+			fingerprint = "xyz"
+		}
+		if got := test.saved.ConfigChanged(fingerprint); got != test.want {
+			t.Errorf("%s: ConfigChanged = %v, want %v", test.name, got, test.want)
+		}
 	}
 }

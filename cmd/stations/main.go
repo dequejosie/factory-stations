@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
+	"github.com/dequejosie/factory-stations/internal/eventlog"
 	"github.com/dequejosie/factory-stations/internal/githubboard"
 	"github.com/dequejosie/factory-stations/internal/graph"
 	"github.com/dequejosie/factory-stations/internal/lockfile"
@@ -18,12 +20,13 @@ import (
 )
 
 const (
-	exitOK         = 0
-	exitInvalid    = 1
-	exitUsageError = 2
-	usage          = `usage: stations validate <config-file>
+	exitOK            = 0
+	exitInvalid       = 1
+	exitUsageError    = 2
+	configChangedNote = "config changed since the last run"
+	usage             = `usage: stations validate <config-file>
        stations graph <config-file>
-       stations dispatch [--dry-run] <config-file> <board-file | github:<owner>/<project-number>>
+       stations dispatch [--dry-run] [--accept-config] <config-file> <board-file | github:<owner>/<project-number>>
        stations init [--dry-run] <config-file> github:<owner>/<project-number>`
 )
 
@@ -43,9 +46,16 @@ func runWith(args []string, stdout, stderr io.Writer, github githubboard.Client)
 		return drawGraph(args[1], stdout, stderr)
 	}
 	if len(args) > 0 && (args[0] == "dispatch" || args[0] == "init") {
-		command, dryRun, operands := args[0], false, args[1:]
-		if len(operands) > 0 && operands[0] == "--dry-run" {
-			dryRun, operands = true, operands[1:]
+		command, dryRun, acceptConfig, operands := args[0], false, false, args[1:]
+		for len(operands) > 0 {
+			if operands[0] == "--dry-run" {
+				dryRun = true
+			} else if operands[0] == "--accept-config" && command == "dispatch" {
+				acceptConfig = true
+			} else {
+				break
+			}
+			operands = operands[1:]
 		}
 		if len(operands) == 2 {
 			if command == "init" {
@@ -54,7 +64,7 @@ func runWith(args []string, stdout, stderr io.Writer, github githubboard.Client)
 			if dryRun {
 				return dryRunDispatch(operands[0], operands[1], stdout, stderr, github)
 			}
-			return dispatch(operands[0], operands[1], stdout, stderr, github)
+			return dispatch(operands[0], operands[1], acceptConfig, stdout, stderr, github)
 		}
 	}
 	fmt.Fprintln(stderr, usage)
@@ -96,12 +106,15 @@ func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, githu
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	history, err := engine.LoadHistory(historyPathFor(source.statePath))
+	saved, err := engine.LoadSaved(historyPathFor(source.statePath))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	fmt.Fprint(stdout, engine.Plan(stages, tickets, history))
+	if saved.ConfigChanged(config.Fingerprint(stages)) {
+		fmt.Fprintln(stdout, configChangedNote+"; a real dispatch would refuse without --accept-config")
+	}
+	fmt.Fprint(stdout, engine.Plan(stages, tickets, saved.Counts))
 	return exitOK
 }
 
@@ -113,7 +126,7 @@ func listTickets(source boardSource) ([]board.Ticket, error) {
 	return opened.Tickets()
 }
 
-func dispatch(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
+func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.Writer, github githubboard.Client) int {
 	stages, err := config.Load(configPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -146,14 +159,19 @@ func dispatch(configPath, boardArg string, stdout, stderr io.Writer, github gith
 		return exitInvalid
 	}
 	historyPath := historyPathFor(source.statePath)
-	history, err := engine.LoadHistory(historyPath)
+	saved, err := engine.LoadSaved(historyPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
+	fingerprint := config.Fingerprint(stages)
+	if saved.ConfigChanged(fingerprint) && !acceptConfig {
+		fmt.Fprintln(stderr, configChangedNote+"; nothing was run. Check the change, then run again with --accept-config")
+		return exitInvalid
+	}
 
 	e := engine.New(stages, openedBoard, shellrunner.Runner{})
-	e.Restore(history)
+	e.Restore(saved.Counts)
 	decisions, err := e.Dispatch()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -166,7 +184,11 @@ func dispatch(configPath, boardArg string, stdout, stderr io.Writer, github gith
 		fmt.Fprintln(stdout, "nothing to do")
 	}
 
-	if err := e.History().Save(historyPath); err != nil {
+	if err := (engine.Saved{ConfigFingerprint: fingerprint, Counts: e.History()}).Save(historyPath); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	if err := eventlog.Append(eventsPathFor(source.statePath), time.Now(), decisions); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
@@ -212,6 +234,10 @@ func initBoard(configPath, boardArg string, dryRun bool, stdout, stderr io.Write
 
 func historyPathFor(statePath string) string {
 	return statePath + ".history.json"
+}
+
+func eventsPathFor(statePath string) string {
+	return statePath + ".events.jsonl"
 }
 
 func lockPathFor(statePath string) string {

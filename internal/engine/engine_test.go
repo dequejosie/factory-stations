@@ -88,7 +88,7 @@ func TestDispatchRunsTheStageCommandAndMovesTheTicketOnSuccess(t *testing.T) {
 	if got := columnOf(t, b, "T-1"); got != "Review" {
 		t.Errorf("T-1 is in %q, want Review", got)
 	}
-	want := Decision{TicketID: "T-1", From: "draft", To: "review", Outcome: "succeeded"}
+	want := Decision{TicketID: "T-1", From: "draft", To: "review", Outcome: "succeeded", Matched: "outcome == 'succeeded'", Column: "Review"}
 	if len(decisions) != 1 || decisions[0] != want {
 		t.Errorf("decisions = %+v, want [%+v]", decisions, want)
 	}
@@ -270,7 +270,7 @@ func TestDispatchFollowsAPersonsOutcomeOnAHumanStage(t *testing.T) {
 	if got.Column != "Done" || got.Outcome != "" {
 		t.Errorf("T-1 = %+v, want it in Done with the outcome cleared", got)
 	}
-	want := Decision{TicketID: "T-1", From: "review", To: "done", Outcome: "approved"}
+	want := Decision{TicketID: "T-1", From: "review", To: "done", Outcome: "approved", Matched: "outcome == 'approved'", Column: "Done"}
 	if len(decisions) != 1 || decisions[0] != want {
 		t.Errorf("decisions = %+v, want [%+v]", decisions, want)
 	}
@@ -422,7 +422,7 @@ func TestDecisionReadsAsOneLine(t *testing.T) {
 		decision Decision
 		want     string
 	}{
-		{"moved", Decision{TicketID: "T-1", From: "draft", To: "review", Outcome: "succeeded"},
+		{"moved", Decision{TicketID: "T-1", From: "draft", To: "review", Outcome: "succeeded", Matched: "outcome == 'succeeded'", Column: "Review"},
 			`T-1: draft -> review (outcome "succeeded")`},
 		{"moved with a reason", Decision{TicketID: "T-1", From: "draft", To: "needs-attention", Outcome: "odd", Reason: "no transition matches"},
 			`T-1: draft -> needs-attention (outcome "odd"): no transition matches`},
@@ -460,5 +460,25 @@ func TestDispatchDoesNothingAndReportsAFailedListing(t *testing.T) {
 	}
 	if len(decisions) != 0 || ran {
 		t.Errorf("decisions = %v, ran = %v, want nothing done", decisions, ran)
+	}
+}
+
+func TestDecisionNamesTheConditionThatMatchedAndTheTargetColumn(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+
+	decisions := mustDispatch(t, New(testStages(), b, reporting("succeeded")))
+
+	if decisions[0].Matched != "outcome == 'succeeded'" || decisions[0].Column != "Review" {
+		t.Errorf("decision = %+v, want matched condition and column Review", decisions[0])
+	}
+}
+
+func TestDecisionToOnErrorHasNoMatchedConditionButAReason(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+
+	decisions := mustDispatch(t, New(testStages(), b, reporting("surprise")))
+
+	if decisions[0].Matched != "" || decisions[0].Reason == "" || decisions[0].Column != "Needs attention" {
+		t.Errorf("decision = %+v, want a reason, no matched condition, column Needs attention", decisions[0])
 	}
 }
