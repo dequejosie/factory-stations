@@ -360,33 +360,46 @@ Decided:
 - Hand testing uses Claude Code only for now. It passed: a ticket moved through an `agent` stage. The result's `cost` reaches the engine but nothing stores it yet, so slice 9b must record it. A second headless tool is not tried yet, so do not claim provider-neutral until one is.
 - A CI machine needs the chosen AI tool installed and signed in. Slice 10 must cover that.
 
-## Slice 8b - a working folder per ticket  (Claude writes, you review)  [not started, draft: decide the questions first]
+## Slice 8b - a working folder per ticket  (Claude writes, you review)  [not started, draft]
 
-Principles: 1 (the runners get a folder from a small piece and do not know how it was made), 3 (making and removing a ticket's folder is its own piece, not part of the engine or the runners), 4 (one `repos` list for the whole flow; merge order and per-stage repos are left for later).
+Principles: 1 (the runners get a folder from a small piece and do not know how it was made), 2 (the rule that turns a ticket id into a safe name is written once), 3 (making and removing a ticket's folder is its own piece, not part of the engine or the runners), 4 (one `repos` list for the whole flow; merge order, per-stage repos and a `defaultBranch` field are left for later).
 
 Today every stage command runs in a new empty folder that is deleted after the run. A flow that changes code needs the code. A working folder is one folder per ticket, with one git worktree (a second checkout of a repo, on its own branch) for each repo in the config.
 
-1. A top-level `repos` in `stations.json`: a list of repo names, such as `["axe-extension", "walnut"]`, a top-level `reposDir`, the folder that holds the clones, and a top-level `workRoot`, the folder that holds the ticket folders. `validate` requires `reposDir` and `workRoot` when `repos` is set, and rejects a repeated name.
-2. A piece that makes the ticket's folder `<workRoot>/<ticket>/` with one worktree per repo at `<workRoot>/<ticket>/<repo>`, each on a branch named after the ticket. It makes them the first time any stage runs for the ticket and reuses them after that. It fails with the repo name when a clone is missing or the branch already exists.
-3. Every stage command (script or agent) runs in the ticket's folder when `repos` is set, and in a new empty folder when it is not. `stage-result.json` and `stage-settings.json` still go in a new temporary folder, and their paths are in `STATIONS_RESULT_FILE` and `STATIONS_SETTINGS_FILE`. Nothing stage-owned is written into the repos.
-4. The folder paths are in `STATIONS_REPOS_DIR_<NAME>` for each repo, and the agent prompt lists them.
-5. The ticket's folder is removed when the ticket reaches a `done` stage. Removing a worktree with uncommitted changes is refused and reported, never forced.
-6. Tests, each written first, using real git in a temporary folder with throwaway repos:
-   - A worktree is made for each repo, on a branch named after the ticket.
+1. A top-level `repos` in `stations.json`: a list of repo names, such as `["axe-extension", "walnut"]`, a top-level `reposDir`, the folder that holds the clones, and a top-level `workRoot`, the folder that holds the ticket folders (`~/Deque/work`, outside every clone). `validate` requires `reposDir` and `workRoot` when `repos` is set, rejects a repeated name, and rejects two repos whose variable names (point 5) are the same. The three fields are part of `config.Fingerprint`, and an unset field leaves the hash as it was, so old history files still match.
+2. One function turns a ticket id into a safe name, for example `owner/repo#12` into `owner-repo-12`. The ticket folder and the branch both use it. An id that cannot be made safe (such as `..` or an empty id) is an error, and so are two ids on the board that give the same name. Nothing is created outside `workRoot`.
+3. A piece makes the ticket's folder `<workRoot>/<safe name>/` with one worktree per repo at `<workRoot>/<safe name>/<repo>`, each on a branch named by the safe name.
+   - A repo is made the first time a stage runs for the ticket. If its worktree is already there, it is reused. If the branch exists without the worktree, that is an error naming the repo. This also covers a half-made folder: the next run reuses the repos that were made and makes the rest.
+   - Before making a worktree it runs `git fetch` and bases the branch on `origin/HEAD`. If `origin/HEAD` is not set, the error names the fix (`git remote set-head origin -a`). If the fetch fails, the stage fails with an error naming the repo, and the ticket goes to `onError`. A reused worktree is not fetched again.
+   - A missing clone gives an error naming the repo.
+   - Setup runs one repo at a time, so two tickets never run git on the same clone together. Slice 9a keeps this when stages run in parallel.
+4. Every stage command (script or agent) runs in the ticket's folder when `repos` is set, and in a new empty folder when it is not. `RunRequest` gets a field that carries the folder path, so the runner never learns how the folder was made. `stage-result.json` and `stage-settings.json` always go in a new temporary folder, never in a repo. Their paths are in `STATIONS_RESULT_FILE` and `STATIONS_SETTINGS_FILE`, and the runner reads the result from the first. The agent prompt says to write the result to `STATIONS_RESULT_FILE`, not "in the current folder". `examples/three-stage.json` writes to `$STATIONS_RESULT_FILE`.
+5. The worktree path of each repo is in `STATIONS_REPO_PATH_<NAME>`, where `<NAME>` is the repo name in capitals with `-` turned into `_` (`axe-extension` gives `STATIONS_REPO_PATH_AXE_EXTENSION`). The agent prompt lists them.
+6. `Dispatch` cleans up every ticket it finds in a `done` column, whether the engine moved it there or a person did. The cleanup removes the worktrees, the branches and the ticket folder.
+   - A worktree with uncommitted changes is never forced. A branch with commits that are not pushed is kept. Either one is reported in the decision's reason, and the ticket stays in `done`.
+   - The cleanup is tried again on each later `dispatch`, until it succeeds.
+7. `dispatch --dry-run` makes, fetches and removes nothing. The folder piece is reached only through the runner and the `Dispatch` cleanup, never through `Plan`.
+8. Tests, each written first, using real git in a temporary folder with throwaway repos:
+   - A worktree is made for each repo, on a branch named by the safe name.
+   - The safe-name function: `owner/repo#12` works, `..` and an empty id are rejected, and two ids with the same result are rejected.
    - A second stage for the same ticket reuses the folder and sees the first stage's files.
-   - A missing clone, or a branch that already exists, gives an error naming the repo.
+   - A half-made folder (repo A made, repo B's clone missing) is finished on the next run once the clone exists.
+   - A missing clone, a branch that exists without a worktree, an unset `origin/HEAD` and a failed fetch each give an error naming the repo.
    - A command runs in the ticket's folder when `repos` is set, and in an empty folder when it is not.
-   - The result and settings files are not inside any repo.
-   - The folder is removed on `done`, and kept with a report when a worktree has uncommitted changes.
-   - `validate` rejects `repos` with no `reposDir` or no `workRoot`, and a repeated repo name.
+   - `STATIONS_RESULT_FILE` is set, the result is read from it, and neither it nor the settings file is inside any repo.
+   - `STATIONS_REPO_PATH_<NAME>` is set for each repo, including a name with `-`.
+   - A ticket in `done` is cleaned up, also when no stage moved it there. The folder and branches are gone afterwards.
+   - A worktree with uncommitted changes, or a branch with unpushed commits, is kept and reported, the ticket stays in `done`, and the next `dispatch` removes it once the problem is fixed.
+   - `--dry-run` leaves the work folder and the clones as they were.
+   - `validate` rejects `repos` with no `reposDir` or no `workRoot`, a repeated repo name, and two names with the same variable name.
+   - Changing `repos`, `reposDir` or `workRoot` changes the fingerprint, and a config without them keeps its old fingerprint.
 
-Finished when: `go test ./...` passes. Then check by hand on a throwaway board with two small repos: an `agent` stage edits a file in each, a `script` stage sees both edits, and the folder is gone after `done`.
+Finished when: `go test ./...` passes. Then check by hand on a throwaway board with two small repos: an `agent` stage edits a file in each, a `script` stage sees both edits, a `human` stage holds the ticket for a while and the folder is still there afterwards, and the folder and branches are gone after `done`.
 
-Decide before building:
-- Decided: `workRoot` is a folder outside every clone, `~/Deque/work`, set in the config.
-- Decided: the board does not carry a ticket's title or body, because that is a different job from saying where tickets are. The agent fetches the issue itself, so its stage must allow read access to it, for example `gh issue view`.
-- Decided: the piece runs `git fetch` and bases each ticket's branch on the repo's default branch, because a stale clone gives stale code.
-- What happens to the branches and the folder when a ticket goes to a `human` stage and waits for days? Keep them until `done`.
+Decided:
+- The board does not carry a ticket's title or body, because that is a different job from saying where tickets are. The agent fetches the issue itself, so its stage must allow read access to it, for example `gh issue view`.
+- Branches and the folder are kept while a ticket waits at a `human` stage, however long, and removed only at `done`.
+- Cleanup does not block `done`: the work is finished and only the cleanup is stuck.
 
 ## Slice 9a - lanes  (Claude writes, you review)  [not started, draft]
 
@@ -396,6 +409,7 @@ Principles: 3 (a lane is a queue; the engine still decides everything and is the
 
 1. `Dispatch` runs stage commands in parallel across lanes and one at a time inside a lane. A stage with no lane is in a lane of its own.
 2. Moves and counts stay in one place, so the board and the history never see two writers at once. The runners work in parallel, and their results are applied one by one.
+   The setup of a ticket's working folder (slice 8b) also runs one repo at a time, because two tickets must not run git on the same clone together.
 3. Tests, each written first:
    - Two stages in different lanes run at the same time. Two in one lane run one after the other.
    - The decisions come back in the same order as the tickets, whatever order the stages finish in.
