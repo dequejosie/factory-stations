@@ -385,7 +385,7 @@ Today every stage command runs in a new empty folder that is deleted after the r
 Finished when: `go test ./...` passes. Then check by hand on a throwaway board with two small repos: an `agent` stage edits a file in each, a `script` stage sees both edits, and the folder is gone after `done`.
 
 Decide before building:
-- Where is `workRoot`? A folder outside every clone, such as `~/Deque/work`, set in the config or defaulted.
+- Decided: `workRoot` is a folder outside every clone, `~/Deque/work`, set in the config.
 - Does the engine need to give the runner a ticket title and body? The board interface may not carry them yet; the GitHub board would have to read them.
 - A stale clone gives stale code. Should the piece run `git fetch` and base the branch on the repo's default branch, or leave that to the person?
 - What happens to the branches and the folder when a ticket goes to a `human` stage and waits for days? Keep them until `done`.
