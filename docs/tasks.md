@@ -372,7 +372,7 @@ Today every stage command runs in a new empty folder that is deleted after the r
    - A repo is made the first time a stage runs for the ticket. If its worktree is already there, it is reused. If the branch exists without the worktree, that is an error naming the repo. This also covers a half-made folder: the next run reuses the repos that were made and makes the rest.
    - Before making a worktree it runs `git fetch` and bases the branch on `origin/HEAD`. If `origin/HEAD` is not set, the error names the fix (`git remote set-head origin -a`). If the fetch fails, the stage fails with an error naming the repo, and the ticket goes to `onError`. A reused worktree is not fetched again.
    - A missing clone gives an error naming the repo.
-   - Setup runs one repo at a time, so two tickets never run git on the same clone together. Slice 9a keeps this when stages run in parallel.
+   - Git commands on one clone never run at the same time, even for two different tickets, because git locks its files and the second command fails. The simplest rule is one lock around all setup. Slice 9a runs stages in parallel, so it needs this.
 4. Every stage command (script or agent) runs in the ticket's folder when `repos` is set, and in a new empty folder when it is not. `RunRequest` gets a field that carries the folder path, so the runner never learns how the folder was made. `stage-result.json` and `stage-settings.json` always go in a new temporary folder, never in a repo. Their paths are in `STATIONS_RESULT_FILE` and `STATIONS_SETTINGS_FILE`, and the runner reads the result from the first. The agent prompt says to write the result to `STATIONS_RESULT_FILE`, not "in the current folder". `examples/three-stage.json` writes to `$STATIONS_RESULT_FILE`.
 5. The worktree path of each repo is in `STATIONS_REPO_PATH_<NAME>`, where `<NAME>` is the repo name in capitals with `-` turned into `_` (`axe-extension` gives `STATIONS_REPO_PATH_AXE_EXTENSION`). The agent prompt lists them.
 6. `Dispatch` cleans up every ticket it finds in a `done` column, whether the engine moved it there or a person did. The cleanup removes the worktrees, the branches and the ticket folder.
@@ -409,7 +409,7 @@ Principles: 3 (a lane is a queue; the engine still decides everything and is the
 
 1. `Dispatch` runs stage commands in parallel across lanes and one at a time inside a lane. A stage with no lane is in a lane of its own.
 2. Moves and counts stay in one place, so the board and the history never see two writers at once. The runners work in parallel, and their results are applied one by one.
-   The setup of a ticket's working folder (slice 8b) also runs one repo at a time, because two tickets must not run git on the same clone together.
+   Setting up a ticket's working folder (slice 8b) runs git on a clone, so it takes the lock that slice describes. Two tickets in different lanes must not run git on the same clone together.
 3. Tests, each written first:
    - Two stages in different lanes run at the same time. Two in one lane run one after the other.
    - The decisions come back in the same order as the tickets, whatever order the stages finish in.
