@@ -19,7 +19,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 6 | GitHub board | done, and checked by hand |
 | 6b | history file records the config and each decision | done |
 | 6c | an attempt limit the engine applies | done |
-| 7 | a time limit for stage commands | not started |
+| 7 | a time limit for stage commands | done |
 | 8 | the agent stage | not started |
 | 9a | lanes | not started |
 | 9b | budget and hours | not started |
@@ -117,7 +117,7 @@ factory-stations/
 ```
 
 Stage properties: `id`, `name`, `kind` (agent | script | human | done), `column`, `skills`,
-`run` (script command), `maxAttempts`, `lane`, `entry` ("manual" or empty), `transitions`
+`run` (script command), `maxAttempts`, `timeout`, `lane`, `entry` ("manual" or empty), `transitions`
 (ordered list of `when` + `to`), `onError`, `onTimeout`, `trigger`, `settings`. The first stage in the list is where new tickets enter.
 
 ## Slice 1 - schema and `stations validate`  (YOU write, Claude reviews)  [done]
@@ -308,7 +308,7 @@ Finished when: `go test ./...` passes, and a copy of the example with a stage th
 
 Decided: the default is 3 (`config.DefaultMaxAttempts`, the one place it is written). It is a constant, not an environment variable, because the limit changes what the engine does and should be the same on every machine. A `defaultMaxAttempts` field in the config can be added when someone needs one.
 
-## Slice 7 - a time limit for stage commands  (Claude writes, you review)  [not started, draft]
+## Slice 7 - a time limit for stage commands  (Claude writes, you review)  [done]
 
 Principles: 1 (the engine only routes a timeout; the runner enforces it), 2 (a stage's time limit is written in one place, its `timeout` field).
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/dequejosie/factory-stations/internal/expr"
 )
@@ -59,6 +60,16 @@ type Stage struct {
 	Settings    map[string]json.RawMessage `json:"settings"`
 	// MaxAttempts is a pointer so that an explicit 0 can be rejected. omitempty keeps the fingerprint of every config that does not set it.
 	MaxAttempts *int `json:"maxAttempts,omitempty"`
+	// Timeout is a duration such as "10m". Empty means no limit. omitempty keeps the fingerprint of configs that do not set it.
+	Timeout string `json:"timeout,omitempty"`
+}
+
+// TimeoutLimit parses Timeout. No timeout gives 0, which means no limit.
+func (s Stage) TimeoutLimit() (time.Duration, error) {
+	if s.Timeout == "" {
+		return 0, nil
+	}
+	return time.ParseDuration(s.Timeout)
 }
 
 const DefaultMaxAttempts = 3

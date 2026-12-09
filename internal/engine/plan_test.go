@@ -125,3 +125,14 @@ func TestPlanSaysWhenATicketHasReachedTheAttemptLimit(t *testing.T) {
 		t.Errorf("plan = %q, want it to say the limit is reached and not that the stage would run", plan)
 	}
 }
+
+func TestPlanShowsTheTimeoutNextToWouldRun(t *testing.T) {
+	stages := testStages()
+	stages[0].Timeout = "10m"
+
+	plan := Plan(stages, []board.Ticket{{ID: "T-1", Column: "Draft"}}, History{}).String()
+
+	if !strings.Contains(plan, "would run: write (timeout 10m)") {
+		t.Errorf("plan = %q, want the timeout next to would run", plan)
+	}
+}

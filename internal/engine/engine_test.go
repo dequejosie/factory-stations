@@ -2,9 +2,11 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/config"
@@ -578,5 +580,63 @@ func TestAStageThatFinishesBeforeTheLimitIsNotAffected(t *testing.T) {
 
 	if got := columnOf(t, b, "T-1"); got != "Review" || decisions[0].Reason != "" {
 		t.Errorf("T-1 is in %q with reason %q, want Review and no reason", got, decisions[0].Reason)
+	}
+}
+
+func timingOut() Runner {
+	return RunnerFunc(func(RunRequest) (Result, error) {
+		return Result{}, fmt.Errorf("%w after 1s", ErrTimeout)
+	})
+}
+
+func TestATimedOutStageSendsTheTicketToOnTimeout(t *testing.T) {
+	stages := testStages()
+	stages[0].OnTimeout = "done"
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+
+	decisions := mustDispatch(t, New(stages, b, timingOut()))
+
+	if got := columnOf(t, b, "T-1"); got != "Done" {
+		t.Errorf("T-1 is in %q, want Done (the onTimeout stage)", got)
+	}
+	if !strings.Contains(decisions[0].Reason, "timed out") {
+		t.Errorf("reason = %q, want it to say the stage timed out", decisions[0].Reason)
+	}
+}
+
+func TestATimedOutStageFallsBackToOnErrorWithoutOnTimeout(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+
+	mustDispatch(t, New(testStages(), b, timingOut()))
+
+	if got := columnOf(t, b, "T-1"); got != "Needs attention" {
+		t.Errorf("T-1 is in %q, want Needs attention (the onError stage)", got)
+	}
+}
+
+func TestATimeoutCountsAsAFailureInARow(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+	e := New(testStages(), b, timingOut())
+
+	e.Dispatch()
+
+	if got := e.History()["T-1"]["draft"].FailuresInARow; got != 1 {
+		t.Errorf("failuresInARow = %d, want 1", got)
+	}
+}
+
+func TestTheRunnerIsGivenTheStagesTimeout(t *testing.T) {
+	stages := testStages()
+	stages[0].Timeout = "90s"
+	var given time.Duration
+	runner := RunnerFunc(func(request RunRequest) (Result, error) {
+		given = request.Timeout
+		return Result{Outcome: "succeeded"}, nil
+	})
+
+	mustDispatch(t, New(stages, board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}}), runner))
+
+	if given != 90*time.Second {
+		t.Errorf("runner was given %v, want 90s", given)
 	}
 }

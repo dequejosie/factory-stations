@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/engine"
@@ -459,5 +460,28 @@ func TestDispatchStopsAStageThatAlwaysLoopsAfterTheAttemptLimit(t *testing.T) {
 
 	if got := columnsOnBoard(t, boardPath)["T-1"]; got != "Help" {
 		t.Errorf("T-1 is in %q after three separate runs, want Help once the limit of 2 was reached", got)
+	}
+}
+
+func TestDispatchMovesATimedOutTicketToTheOnTimeoutStageQuickly(t *testing.T) {
+	dir := t.TempDir()
+	configPath := writeFile(t, dir, "factory.json", `{"stages":[
+		{"id":"slow","name":"Slow","kind":"script","column":"Slow","run":"sleep 30","timeout":"1s",
+		 "transitions":[{"when":"outcome == 'succeeded'","to":"help"}],"onTimeout":"too-slow","onError":"help"},
+		{"id":"too-slow","name":"Too slow","kind":"human","column":"Too slow"},
+		{"id":"help","name":"Help","kind":"human","column":"Help"}]}`)
+	boardPath := writeFile(t, dir, "board.json", `{"tickets":[{"id":"T-1","column":"Slow"}]}`)
+	started := time.Now()
+
+	code, stdout, stderr := runCommand("dispatch", configPath, boardPath)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d (stderr: %q)", code, stderr)
+	}
+	if got := columnsOnBoard(t, boardPath)["T-1"]; got != "Too slow" {
+		t.Errorf("T-1 is in %q, want Too slow\n%s", got, stdout)
+	}
+	if elapsed := time.Since(started); elapsed > 10*time.Second {
+		t.Errorf("dispatch took %v for a 1s limit", elapsed)
 	}
 }

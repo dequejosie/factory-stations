@@ -71,7 +71,11 @@ func plannedRun(stages []config.Stage, ticket board.Ticket, stage config.Stage, 
 	if limitErr := attemptLimitReached(stage, counts); limitErr != nil {
 		return []string{decide(stages, ticket, stage, Result{}, limitErr, counts).String()}
 	}
-	details := []string{"would run: " + stage.Run}
+	wouldRun := "would run: " + stage.Run
+	if stage.Timeout != "" {
+		wouldRun += " (timeout " + stage.Timeout + ")"
+	}
+	details := []string{wouldRun}
 	for _, exit := range stage.Exits() {
 		condition := "if"
 		if exit.IsFallback {

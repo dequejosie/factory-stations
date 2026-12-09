@@ -3,7 +3,9 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/config"
@@ -11,6 +13,9 @@ import (
 )
 
 const failedOutcome = "failed"
+
+// ErrTimeout is what a Runner returns, wrapped, when it stopped a stage for running past its limit.
+var ErrTimeout = errors.New("timed out")
 
 type Result struct {
 	Outcome string
@@ -23,6 +28,8 @@ type Result struct {
 type RunRequest struct {
 	Stage    config.Stage
 	TicketID string
+	// Timeout is how long the Runner may take. Zero means no limit.
+	Timeout time.Duration
 }
 
 type Runner interface {
@@ -115,7 +122,8 @@ func (e *Engine) runStage(ticket board.Ticket, stage config.Stage) Decision {
 	if limitErr := attemptLimitReached(stage, e.history[ticket.ID][stage.ID]); limitErr != nil {
 		return e.route(ticket, stage, Result{}, limitErr, e.history[ticket.ID][stage.ID])
 	}
-	result, runErr := e.runner.Run(RunRequest{Stage: stage, TicketID: ticket.ID})
+	timeout, _ := stage.TimeoutLimit() // validate has already rejected a bad timeout
+	result, runErr := e.runner.Run(RunRequest{Stage: stage, TicketID: ticket.ID, Timeout: timeout})
 	counts := e.history.record(ticket.ID, stage.ID, runErr != nil || result.Outcome == failedOutcome)
 	return e.route(ticket, stage, result, runErr, counts)
 }
@@ -169,6 +177,9 @@ func decide(stages []config.Stage, ticket board.Ticket, stage config.Stage, resu
 // chooseTarget returns the stage to move to, or "" with a reason when the ticket must stay put.
 // matched is the `when` that chose the target. The reason is set instead when the target is the onError stage, so a person can see why.
 func chooseTarget(stage config.Stage, result Result, runErr error, counts Counts) (target, matched, reason string) {
+	if errors.Is(runErr, ErrTimeout) && stage.OnTimeout != "" {
+		return stage.OnTimeout, "", runErr.Error()
+	}
 	if runErr != nil {
 		target, reason = onErrorTarget(stage, runErr.Error())
 		return target, "", reason

@@ -1,8 +1,14 @@
 package shellrunner
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
@@ -69,4 +75,63 @@ func TestRunnerFailsWhenTheStageHasNoCommand(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "run") {
 		t.Errorf("err = %v, want an error saying the stage has no run command", err)
 	}
+}
+
+func TestRunnerStopsACommandThatRunsPastItsTimeout(t *testing.T) {
+	started := time.Now()
+
+	_, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage("sleep 30"), TicketID: "T-1", Timeout: 300 * time.Millisecond})
+
+	if !errors.Is(err, engine.ErrTimeout) {
+		t.Fatalf("err = %v, want a timeout error", err)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Errorf("took %v to stop a command with a 300ms limit", elapsed)
+	}
+}
+
+func TestRunnerLetsACommandThatFinishesInTimeWork(t *testing.T) {
+	command := `echo '{"outcome":"succeeded"}' > stage-result.json`
+
+	result, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1", Timeout: 10 * time.Second})
+
+	if err != nil || result.Outcome != "succeeded" {
+		t.Errorf("Run() = %+v, %v, want succeeded", result, err)
+	}
+}
+
+func TestRunnerStopsProcessesTheCommandStartedAndDoesNotHang(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "background.pid")
+	command := "sleep 30 & echo $! > " + pidFile + "; wait"
+	started := time.Now()
+
+	_, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1", Timeout: 500 * time.Millisecond})
+
+	if !errors.Is(err, engine.ErrTimeout) {
+		t.Fatalf("err = %v, want a timeout error", err)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Errorf("took %v, the call hung on the background process", elapsed)
+	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !processEnds(pid) {
+		t.Errorf("background process %d is still running", pid)
+	}
+}
+
+func processEnds(pid int) bool {
+	for range 40 {
+		if syscall.Kill(pid, 0) != nil {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
 }

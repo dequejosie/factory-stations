@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadReturnsStagesInOrder(t *testing.T) {
@@ -45,6 +46,9 @@ func TestLoadRejectsInvalidConfigs(t *testing.T) {
 		{"duplicate column", "duplicate-column.json", `stage "help": column "Gate" is already used by stage "gate"`},
 		{"max attempts of zero", "max-attempts-zero.json", `stage "gate": maxAttempts must be 1 or more`},
 		{"max attempts on a human stage", "max-attempts-on-human.json", `stage "help": maxAttempts does nothing on a human stage`},
+		{"timeout that is not a duration", "timeout-not-a-duration.json", `stage "gate": timeout "ten minutes" is not a duration such as "10m"`},
+		{"timeout of zero", "timeout-zero.json", `stage "gate": timeout must be above zero`},
+		{"onTimeout without a timeout", "on-timeout-without-timeout.json", `stage "gate": onTimeout needs a timeout, or it can never run`},
 		{"no stages", "no-stages.json", `no stages`},
 		{"misspelled key", "unknown-key.json", `unknown field "transitons"`},
 	}
@@ -160,5 +164,25 @@ func TestAStageWithoutMaxAttemptsKeepsItsFingerprint(t *testing.T) {
 	}
 	if strings.Contains(string(encoded), "maxAttempts") {
 		t.Errorf("encoded stage %s names maxAttempts, which would change every saved fingerprint", encoded)
+	}
+}
+
+func TestTimeoutLimitParsesTheDuration(t *testing.T) {
+	limit, err := (Stage{Timeout: "90s"}).TimeoutLimit()
+	if err != nil || limit != 90*time.Second {
+		t.Errorf("TimeoutLimit() = %v, %v, want 90s", limit, err)
+	}
+	if limit, err := (Stage{}).TimeoutLimit(); err != nil || limit != 0 {
+		t.Errorf("TimeoutLimit() with none set = %v, %v, want 0 (no limit)", limit, err)
+	}
+}
+
+func TestAStageWithoutTimeoutKeepsItsFingerprint(t *testing.T) {
+	encoded, err := json.Marshal(Stage{ID: "draft"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "timeout") {
+		t.Errorf("encoded stage %s names timeout, which would change every saved fingerprint", encoded)
 	}
 }

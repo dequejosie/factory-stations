@@ -65,6 +65,7 @@ func (v *validator) checkStage(stage Stage) {
 	}
 
 	v.checkMaxAttempts(stage)
+	v.checkTimeout(stage)
 
 	for i, transition := range stage.Transitions {
 		if _, err := transition.Condition(); err != nil {
@@ -89,6 +90,23 @@ func (v *validator) checkMaxAttempts(stage Stage) {
 	}
 	if role, _ := stage.Role(); role != RunsByItself {
 		v.addf("stage %q: maxAttempts does nothing on a %s stage, because a person is the limit there", stage.ID, stage.Kind)
+	}
+}
+
+func (v *validator) checkTimeout(stage Stage) {
+	if stage.Timeout == "" {
+		if stage.OnTimeout != "" {
+			v.addf("stage %q: onTimeout needs a timeout, or it can never run", stage.ID)
+		}
+		return
+	}
+	limit, err := stage.TimeoutLimit()
+	if err != nil {
+		v.addf("stage %q: timeout %q is not a duration such as \"10m\"", stage.ID, stage.Timeout)
+		return
+	}
+	if limit <= 0 {
+		v.addf("stage %q: timeout must be above zero", stage.ID)
 	}
 }
 
