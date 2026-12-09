@@ -328,7 +328,7 @@ Principles: 1 (the engine only routes a timeout; the runner enforces it), 2 (a s
 
 Finished when: `go test ./...` passes and the last test above holds with the real binary.
 
-## Slice 8 - the agent stage  (Claude writes, you review)  [built, tests pass; hand check with Claude Code not done]
+## Slice 8 - the agent stage  (Claude writes, you review)  [done, checked by hand with Claude Code]
 
 Principles: 1 (an agent runner is one more `Runner`; the engine does not change), 3 (choosing a runner by stage kind is its own small piece, in `main.go`), 4 (no AI provider is built in; the config names the command).
 
@@ -357,7 +357,7 @@ Finished when: `go test ./...` passes. Then check by hand on a throwaway board: 
 Decided:
 - What may the headless agent do? Its tool permissions are a safety choice. Start with the narrowest set and let a stage's `settings` widen it.
 - Cost: this slice reads it only from the result file the agent writes. Reading a tool's own output would tie the runner to that tool's format. The cost is then only as honest as the skill that writes it; slice 9b decides what to do when it is missing.
-- Hand testing uses Claude Code only for now. A second headless tool is not tried yet, so do not claim provider-neutral until one is.
+- Hand testing uses Claude Code only for now. It passed: a ticket moved through an `agent` stage. The result's `cost` reaches the engine but nothing stores it yet, so slice 9b must record it. A second headless tool is not tried yet, so do not claim provider-neutral until one is.
 - A CI machine needs the chosen AI tool installed and signed in. Slice 10 must cover that.
 
 ## Slice 9a - lanes  (Claude writes, you review)  [not started, draft]
