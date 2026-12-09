@@ -329,21 +329,23 @@ Finished when: `go test ./...` passes and the last test above holds with the rea
 
 ## Slice 8 - the agent stage  (Claude writes, you review)  [not started, draft: decide the questions first]
 
-Principles: 1 (an agent runner is one more `Runner`; the engine does not change), 3 (choosing a runner by stage kind is its own small piece, in `main.go`).
+Principles: 1 (an agent runner is one more `Runner`; the engine does not change), 3 (choosing a runner by stage kind is its own small piece, in `main.go`), 4 (no AI provider is built in; the config names the command).
 
-An `agent` stage runs `claude -p` with the stage's skills. It works like a script stage: it runs in an empty temporary folder and writes `stage-result.json` there.
+An `agent` stage runs an AI command with the stage's skills. The config says which command, so any AI tool that can run headless from a shell works, not only Claude Code. It works like a script stage: it runs in an empty temporary folder and writes `stage-result.json` there.
 
-1. A runner for `agent` stages. It builds a prompt from the ticket id and the stage's skills, runs `claude -p` in the temporary folder, and reads `stage-result.json`. The stage's `settings` are written to `stage-settings.json` in that folder, and the file's path is in `STATIONS_SETTINGS_FILE`. The engine never reads `settings`.
-2. A router that picks the runner by kind: `script` uses the shell runner, `agent` uses the agent runner. A kind with no runner is an error, which sends the ticket to `onError`.
-3. The time limit from slice 7 applies. `validate` requires a `timeout` on every `agent` stage, because an agent that loops would cost money without end.
-4. Every stage command, script or agent, gets an attempt id, `<ticket>/<stage>/<attempt>`. It is in `STATIONS_ATTEMPT_ID` and in `stage-settings.json`. A crash after a stage ran but before the ticket moved runs the stage again. A stage that posts or creates something outside should put the id in it, and look for the id first.
-5. `validate` rejects an `agent` stage whose `succeeded` transition goes straight to a `done` stage. It must first go through a `script` or `human` stage. An agent's own report is a claim, so something else must check the work.
-6. Tests, each written first, with a fake `claude` script first on the path:
-   - The runner calls `claude -p` with a prompt that names the ticket and every skill, in a new empty folder.
+1. A top-level `agentCommand` in `stations.json`: a shell command that reads its prompt from `STATIONS_PROMPT`, for example `claude -p "$STATIONS_PROMPT"`. `validate` requires it when any stage has kind `agent`.
+2. A runner for `agent` stages. It builds a prompt from the ticket id and the stage's skills, puts it in `STATIONS_PROMPT`, runs `agentCommand` in the temporary folder through the same shell runner that script stages use, and reads `stage-result.json`. The `skills` names are only text in the prompt. What a skill is, and where it is found, belongs to the AI tool. The stage's `settings` are written to `stage-settings.json` in that folder, and the file's path is in `STATIONS_SETTINGS_FILE`. The engine never reads `settings`.
+3. A router that picks the runner by kind: `script` uses the shell runner, `agent` uses the agent runner. A kind with no runner is an error, which sends the ticket to `onError`.
+4. The time limit from slice 7 applies. `validate` requires a `timeout` on every `agent` stage, because an agent that loops would cost money without end.
+5. Every stage command, script or agent, gets an attempt id, `<ticket>/<stage>/<attempt>`. It is in `STATIONS_ATTEMPT_ID` and in `stage-settings.json`. A crash after a stage ran but before the ticket moved runs the stage again. A stage that posts or creates something outside should put the id in it, and look for the id first.
+6. `validate` rejects an `agent` stage whose `succeeded` transition goes straight to a `done` stage. It must first go through a `script` or `human` stage. An agent's own report is a claim, so something else must check the work.
+7. Tests, each written first, with `agentCommand` set to a fake script (no real AI tool):
+   - The runner runs `agentCommand` with `STATIONS_PROMPT` naming the ticket and every skill, in a new empty folder.
    - The result file is read, including `cost`.
    - A run that writes no result, or exits with an error, comes back as an error that includes the end of the output.
    - `stage-settings.json` holds the stage's settings.
-   - A missing `claude` gives an error that says so.
+   - A command that is not found gives an error that names the command.
+   - `validate` rejects a config that has an `agent` stage but no `agentCommand`.
    - The router sends each kind to its own runner, and an unknown kind to an error.
    - `validate` rejects an `agent` stage with no `timeout`.
    - The attempt id changes with the attempt number and is the same in the variable and in the settings file.
@@ -353,8 +355,9 @@ Finished when: `go test ./...` passes. Then check by hand on a throwaway board: 
 
 Decide before building:
 - What may the headless agent do? Its tool permissions are a safety choice. Start with the narrowest set and let a stage's `settings` widen it.
-- Where does the cost come from: the result file the agent writes, or the output of `claude`? Reading `claude`'s output ties the runner to its format.
-- A CI machine needs `claude` installed and signed in. Slice 10 must cover that.
+- Cost: this slice reads it only from the result file the agent writes. Reading a tool's own output would tie the runner to that tool's format. The cost is then only as honest as the skill that writes it; slice 9b decides what to do when it is missing.
+- Which tools to test by hand? Claude Code is the first. Try one other headless tool before calling this provider-neutral.
+- A CI machine needs the chosen AI tool installed and signed in. Slice 10 must cover that.
 
 ## Slice 9a - lanes  (Claude writes, you review)  [not started, draft]
 
@@ -412,7 +415,7 @@ Finished when: `go test ./...` passes, CI is green on a branch, and a teammate c
 
 Decide before building:
 - Which scheduler first: macOS `launchd` (laptops come first), or the GitHub workflow?
-- How does a CI machine get `gh` and `claude` signed in? As far as I know, the default workflow token cannot reach GitHub Projects, so this needs a personal or app token. Check it before relying on it.
+- How does a CI machine get `gh` and the chosen AI tool signed in? As far as I know, the default workflow token cannot reach GitHub Projects, so this needs a personal or app token. Check it before relying on it.
 
 ## Slice 11 - port the first use case  (you decide, Claude helps)  [not started, draft]
 
