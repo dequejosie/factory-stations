@@ -206,3 +206,24 @@ func TestAnAgentStageMayGoToDoneThroughAScriptStage(t *testing.T) {
 		t.Errorf("Validate() = %v, want no error", err)
 	}
 }
+
+func TestConditionEnvFillsEveryVariableAWhenMayUse(t *testing.T) {
+	condition, err := Transition{When: "outcome == 'failed' && attempts == 2 && failuresInARow == 1"}.Condition()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !condition.Eval(ConditionEnv(OutcomeFailed, 2, 1)) {
+		t.Error("ConditionEnv(failed, 2, 1) did not satisfy a condition on all three variables")
+	}
+}
+
+func TestConditionEnvHasAValueForEveryVariableInTheSchema(t *testing.T) {
+	env := ConditionEnv(OutcomeSucceeded, 1, 0)
+
+	for name := range conditionVariables {
+		if _, filled := env[name]; !filled {
+			t.Errorf("ConditionEnv leaves the variable %q empty", name)
+		}
+	}
+}

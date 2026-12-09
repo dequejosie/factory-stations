@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-
-	"github.com/dequejosie/factory-stations/internal/expr"
 )
 
 // Validate reports every problem it finds, one per line, so a person can fix them in one pass.
@@ -103,12 +101,7 @@ func (v *validator) checkSuccessIsChecked(stage Stage, transition Transition) {
 	if err != nil {
 		return
 	}
-	afterSuccess := expr.Env{
-		VarOutcome:        expr.Text(OutcomeSucceeded),
-		VarAttempts:       expr.Number(1),
-		VarFailuresInARow: expr.Number(0),
-	}
-	if condition.Eval(afterSuccess) {
+	if condition.Eval(ConditionEnv(OutcomeSucceeded, 1, 0)) {
 		v.addf("stage %q: an agent's success cannot go straight to done stage %q; a script or human stage must check the work first", stage.ID, transition.To)
 	}
 }

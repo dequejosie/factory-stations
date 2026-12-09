@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
 )
 
@@ -21,7 +22,7 @@ func (r AgentRunner) Run(request engine.RunRequest) (engine.Result, error) {
 func promptFor(request engine.RunRequest) string {
 	return fmt.Sprintf(
 		"Work on ticket %s at stage %s. Use these skills: %s.\n"+
-			"When you finish, write %s in the current folder: JSON with an \"outcome\" (such as \"succeeded\" or \"failed\"), "+
+			"When you finish, write %s in the current folder: JSON with an \"outcome\" (such as \"%s\" or \"%s\"), "+
 			"a short \"reason\", a list of \"links\", and your \"cost\" in dollars.",
-		request.TicketID, request.Stage.ID, strings.Join(request.Stage.Skills, ", "), resultFileName)
+		request.TicketID, request.Stage.ID, strings.Join(request.Stage.Skills, ", "), resultFileName, config.OutcomeSucceeded, config.OutcomeFailed)
 }

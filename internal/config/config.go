@@ -27,8 +27,11 @@ type Transition struct {
 	To   string `json:"to"`
 }
 
-// OutcomeSucceeded is the outcome a stage reports when its work went fine.
-const OutcomeSucceeded = "succeeded"
+// The two outcomes the engine and the validator give a meaning to. Any other outcome is a word the config picks.
+const (
+	OutcomeSucceeded = "succeeded"
+	OutcomeFailed    = "failed"
+)
 
 // The variables a transition's `when` may use. The engine fills them in when it evaluates a condition.
 const (
@@ -41,6 +44,15 @@ var conditionVariables = expr.Schema{
 	VarOutcome:        expr.TextType,
 	VarAttempts:       expr.NumberType,
 	VarFailuresInARow: expr.NumberType,
+}
+
+// ConditionEnv is the one place that fills the variables a `when` may use, so the engine and the validator cannot disagree.
+func ConditionEnv(outcome string, attempts, failuresInARow int) expr.Env {
+	return expr.Env{
+		VarOutcome:        expr.Text(outcome),
+		VarAttempts:       expr.Number(attempts),
+		VarFailuresInARow: expr.Number(failuresInARow),
+	}
 }
 
 func (t Transition) Condition() (expr.Expr, error) {

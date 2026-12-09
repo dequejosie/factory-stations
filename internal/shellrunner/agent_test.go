@@ -3,6 +3,7 @@ package shellrunner
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -80,5 +81,27 @@ func TestAgentRunnerNamesACommandThatIsNotFound(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "no-such-ai-tool") {
 		t.Errorf("err = %v, want an error naming no-such-ai-tool", err)
+	}
+}
+
+func TestPromptNamesEveryFieldOfTheResultFile(t *testing.T) {
+	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"})
+
+	resultType := reflect.TypeOf(resultFile{})
+	for i := range resultType.NumField() {
+		field := strings.Split(resultType.Field(i).Tag.Get("json"), ",")[0]
+		if !strings.Contains(prompt, `"`+field+`"`) {
+			t.Errorf("prompt does not describe the result field %q", field)
+		}
+	}
+}
+
+func TestPromptNamesTheReservedOutcomes(t *testing.T) {
+	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"})
+
+	for _, outcome := range []string{config.OutcomeSucceeded, config.OutcomeFailed} {
+		if !strings.Contains(prompt, outcome) {
+			t.Errorf("prompt does not mention the outcome %q", outcome)
+		}
 	}
 }

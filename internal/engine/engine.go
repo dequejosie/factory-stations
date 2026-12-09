@@ -9,10 +9,7 @@ import (
 
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/config"
-	"github.com/dequejosie/factory-stations/internal/expr"
 )
-
-const failedOutcome = "failed"
 
 // ErrTimeout is what a Runner returns, wrapped, when it stopped a stage for running past its limit.
 var ErrTimeout = errors.New("timed out")
@@ -133,7 +130,7 @@ func (e *Engine) runStage(ticket board.Ticket, stage config.Stage) Decision {
 	}
 	timeout, _ := stage.TimeoutLimit() // validate has already rejected a bad timeout
 	result, runErr := e.runner.Run(RunRequest{Stage: stage, TicketID: ticket.ID, Attempt: e.history[ticket.ID][stage.ID].Attempts + 1, Timeout: timeout})
-	counts := e.history.record(ticket.ID, stage.ID, runErr != nil || result.Outcome == failedOutcome)
+	counts := e.history.record(ticket.ID, stage.ID, runErr != nil || result.Outcome == config.OutcomeFailed)
 	return e.route(ticket, stage, result, runErr, counts)
 }
 
@@ -191,11 +188,7 @@ func chooseTarget(stage config.Stage, result Result, runErr error, counts Counts
 		target, reason = onErrorTarget(stage, runErr.Error())
 		return target, "", reason
 	}
-	env := expr.Env{
-		config.VarOutcome:        expr.Text(result.Outcome),
-		config.VarAttempts:       expr.Number(counts.Attempts),
-		config.VarFailuresInARow: expr.Number(counts.FailuresInARow),
-	}
+	env := config.ConditionEnv(result.Outcome, counts.Attempts, counts.FailuresInARow)
 	for _, transition := range stage.Transitions {
 		condition, err := transition.Condition()
 		if err != nil {
