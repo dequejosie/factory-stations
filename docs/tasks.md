@@ -328,7 +328,7 @@ Principles: 1 (the engine only routes a timeout; the runner enforces it), 2 (a s
 
 Finished when: `go test ./...` passes and the last test above holds with the real binary.
 
-## Slice 8 - the agent stage  (Claude writes, you review)  [not started, questions decided]
+## Slice 8 - the agent stage  (Claude writes, you review)  [built, tests pass; hand check with Claude Code not done]
 
 Principles: 1 (an agent runner is one more `Runner`; the engine does not change), 3 (choosing a runner by stage kind is its own small piece, in `main.go`), 4 (no AI provider is built in; the config names the command).
 
