@@ -19,6 +19,7 @@ const (
 	resultFileName   = "stage-result.json"
 	settingsFileName = "stage-settings.json"
 	pipeCloseWait    = time.Second
+	maxOutputInError = 2000
 )
 
 // Runner runs a stage's `run` command in an empty temporary folder
@@ -40,8 +41,13 @@ type resultFile struct {
 }
 
 func (Runner) Run(request engine.RunRequest) (engine.Result, error) {
+	return runCommand(request, request.Stage.Run, nil)
+}
+
+// runCommand is shared with AgentRunner, which differs only in the command and in what it adds to the environment.
+func runCommand(request engine.RunRequest, shellCommand string, extraEnv []string) (engine.Result, error) {
 	stage := request.Stage
-	if stage.Run == "" {
+	if shellCommand == "" {
 		return engine.Result{}, fmt.Errorf("stage %q has no run command", stage.ID)
 	}
 	workDir, err := os.MkdirTemp("", "stations-run-")
@@ -56,7 +62,7 @@ func (Runner) Run(request engine.RunRequest) (engine.Result, error) {
 		ctx, cancel = context.WithTimeout(ctx, request.Timeout)
 		defer cancel()
 	}
-	command := exec.CommandContext(ctx, "sh", "-c", stage.Run)
+	command := exec.CommandContext(ctx, "sh", "-c", shellCommand)
 	command.Dir = workDir
 	attemptID := fmt.Sprintf("%s/%s/%d", request.TicketID, stage.ID, request.Attempt)
 	settingsPath := filepath.Join(workDir, settingsFileName)
@@ -68,6 +74,7 @@ func (Runner) Run(request engine.RunRequest) (engine.Result, error) {
 		"STATIONS_STAGE_ID="+stage.ID,
 		"STATIONS_ATTEMPT_ID="+attemptID,
 		"STATIONS_SETTINGS_FILE="+settingsPath)
+	command.Env = append(command.Env, extraEnv...)
 	// Killing only the shell would leave the commands it started running, so the command gets its own process group and the whole group is killed.
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
@@ -78,9 +85,17 @@ func (Runner) Run(request engine.RunRequest) (engine.Result, error) {
 		return engine.Result{}, fmt.Errorf("%w after %s", engine.ErrTimeout, request.Timeout)
 	}
 	if err != nil {
-		return engine.Result{}, fmt.Errorf("command failed: %w: %s", err, output)
+		return engine.Result{}, fmt.Errorf("command failed: %w: %s", err, endOf(output))
 	}
 	return readResult(filepath.Join(workDir, resultFileName))
+}
+
+// endOf keeps the last bytes of a command's output, where its reason for failing usually is.
+func endOf(output []byte) []byte {
+	if len(output) <= maxOutputInError {
+		return output
+	}
+	return append([]byte("..."), output[len(output)-maxOutputInError:]...)
 }
 
 func writeSettings(path string, settings settingsFile) error {
