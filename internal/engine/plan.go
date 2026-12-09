@@ -51,7 +51,7 @@ func planTicket(stages []config.Stage, ticket board.Ticket, history History) Pla
 	case config.Finishes:
 		planned.Details = []string{"finished"}
 	default:
-		planned.Details = plannedRun(stages, stage)
+		planned.Details = plannedRun(stages, ticket, stage, history)
 	}
 	return planned
 }
@@ -66,7 +66,11 @@ func plannedWait(stages []config.Stage, ticket board.Ticket, stage config.Stage,
 	return []string{decision.String()}
 }
 
-func plannedRun(stages []config.Stage, stage config.Stage) []string {
+func plannedRun(stages []config.Stage, ticket board.Ticket, stage config.Stage, history History) []string {
+	counts := history[ticket.ID][stage.ID]
+	if limitErr := attemptLimitReached(stage, counts); limitErr != nil {
+		return []string{decide(stages, ticket, stage, Result{}, limitErr, counts).String()}
+	}
 	details := []string{"would run: " + stage.Run}
 	for _, exit := range stage.Exits() {
 		condition := "if"

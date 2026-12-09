@@ -11,6 +11,8 @@ import (
 type Counts struct {
 	Attempts       int `json:"attempts"`
 	FailuresInARow int `json:"failuresInARow"`
+	// RunsSincePerson counts runs of the stage since a person last decided for the ticket. The attempt limit reads it.
+	RunsSincePerson int `json:"runsSincePerson"`
 }
 
 // History holds the counts for each ticket and stage: ticket id, then stage id.
@@ -70,6 +72,7 @@ func (s Saved) Save(path string) error {
 func (h History) record(ticketID, stageID string, failed bool) Counts {
 	counts := h[ticketID][stageID]
 	counts.Attempts++
+	counts.RunsSincePerson++
 	if failed {
 		counts.FailuresInARow++
 	} else {
@@ -83,16 +86,17 @@ func (h History) record(ticketID, stageID string, failed bool) Counts {
 }
 
 // recordPersonDecision counts a person's decision as an attempt of the human stage
-// and gives every stage of the ticket its failed tries back, because the person has stepped in to fix what was failing.
+// and gives every stage of the ticket its tries back, because the person has stepped in to fix what was failing.
 func (h History) recordPersonDecision(ticketID, stageID string) Counts {
 	counts := h.record(ticketID, stageID, false)
-	h.forgetFailures(ticketID)
+	h.giveTriesBack(ticketID)
 	return counts
 }
 
-func (h History) forgetFailures(ticketID string) {
+func (h History) giveTriesBack(ticketID string) {
 	for stageID, counts := range h[ticketID] {
 		counts.FailuresInARow = 0
+		counts.RunsSincePerson = 0
 		h[ticketID][stageID] = counts
 	}
 }

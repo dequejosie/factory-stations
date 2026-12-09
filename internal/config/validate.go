@@ -64,6 +64,8 @@ func (v *validator) checkStage(stage Stage) {
 		v.addf("stage %q: kind %s needs run", stage.ID, stage.Kind)
 	}
 
+	v.checkMaxAttempts(stage)
+
 	for i, transition := range stage.Transitions {
 		if _, err := transition.Condition(); err != nil {
 			v.addf("stage %q, transition %d: invalid condition: %v", stage.ID, i+1, err)
@@ -76,6 +78,18 @@ func (v *validator) checkStage(stage Stage) {
 	}
 	v.checkFallback(stage, "onError", stage.OnError)
 	v.checkFallback(stage, "onTimeout", stage.OnTimeout)
+}
+
+func (v *validator) checkMaxAttempts(stage Stage) {
+	if stage.MaxAttempts == nil {
+		return
+	}
+	if *stage.MaxAttempts < 1 {
+		v.addf("stage %q: maxAttempts must be 1 or more", stage.ID)
+	}
+	if role, _ := stage.Role(); role != RunsByItself {
+		v.addf("stage %q: maxAttempts does nothing on a %s stage, because a person is the limit there", stage.ID, stage.Kind)
+	}
 }
 
 func (v *validator) checkFallback(stage Stage, field, target string) {

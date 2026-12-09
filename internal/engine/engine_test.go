@@ -182,6 +182,7 @@ func TestDispatchReportsATicketInAColumnNoStageOwns(t *testing.T) {
 
 func TestDispatchCountsAttemptsAndFailuresInARowPerTicketPerStage(t *testing.T) {
 	stages := testStages()
+	stages[0].MaxAttempts = attemptLimit(10)
 	stages[0].Transitions = []config.Transition{
 		{When: "outcome == 'failed' && failuresInARow >= 3", To: "needs-attention"},
 		{When: "outcome == 'failed'", To: "draft"},
@@ -480,5 +481,102 @@ func TestDecisionToOnErrorHasNoMatchedConditionButAReason(t *testing.T) {
 
 	if decisions[0].Matched != "" || decisions[0].Reason == "" || decisions[0].Column != "Needs attention" {
 		t.Errorf("decision = %+v, want a reason, no matched condition, column Needs attention", decisions[0])
+	}
+}
+
+func attemptLimit(n int) *int { return &n }
+
+func loopingStages(limit *int) []config.Stage {
+	stages := testStages()
+	stages[0].Transitions = []config.Transition{{When: "outcome == 'succeeded'", To: "draft"}}
+	stages[0].MaxAttempts = limit
+	stages[2].Transitions = []config.Transition{{When: "outcome == 'retry'", To: "draft"}}
+	return stages
+}
+
+func countingRuns(runs *int) Runner {
+	return RunnerFunc(func(RunRequest) (Result, error) {
+		*runs++
+		return Result{Outcome: "succeeded"}, nil
+	})
+}
+
+func dispatchTimes(e *Engine, times int) {
+	for range times {
+		e.Dispatch()
+	}
+}
+
+func TestAStageThatLoopsStopsAfterItsAttemptLimitAndGoesToOnError(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+	runs := 0
+	e := New(loopingStages(attemptLimit(2)), b, countingRuns(&runs))
+
+	dispatchTimes(e, 2)
+	decisions := mustDispatch(t, e)
+
+	if runs != 2 {
+		t.Errorf("stage ran %d times, want 2", runs)
+	}
+	if got := columnOf(t, b, "T-1"); got != "Needs attention" {
+		t.Errorf("T-1 is in %q, want Needs attention", got)
+	}
+	if !strings.Contains(decisions[0].Reason, "attempt limit") {
+		t.Errorf("reason = %q, want it to name the attempt limit", decisions[0].Reason)
+	}
+}
+
+func TestAStageWithoutMaxAttemptsUsesTheDefaultLimit(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+	runs := 0
+
+	dispatchTimes(New(loopingStages(nil), b, countingRuns(&runs)), 6)
+
+	if runs != config.DefaultMaxAttempts {
+		t.Errorf("stage ran %d times, want %d", runs, config.DefaultMaxAttempts)
+	}
+}
+
+func TestAPersonsDecisionStartsTheAttemptCountAgain(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+	runs := 0
+	e := New(loopingStages(attemptLimit(1)), b, countingRuns(&runs))
+	dispatchTimes(e, 2)
+	b.SetOutcome("T-1", "retry")
+
+	dispatchTimes(e, 2)
+
+	if runs != 2 {
+		t.Errorf("stage ran %d times, want 2 (once before and once after the person's decision)", runs)
+	}
+}
+
+func TestATicketStaysAtTheLimitWhenTheStageHasNoOnError(t *testing.T) {
+	stages := loopingStages(attemptLimit(1))
+	stages[0].OnError = ""
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+	runs := 0
+	e := New(stages, b, countingRuns(&runs))
+
+	dispatchTimes(e, 1)
+	decisions := mustDispatch(t, e)
+
+	if decisions[0].To != "" || !strings.Contains(decisions[0].Reason, "attempt limit") {
+		t.Errorf("decision = %+v, want no move and a reason naming the attempt limit", decisions[0])
+	}
+	if got := columnOf(t, b, "T-1"); got != "Draft" {
+		t.Errorf("T-1 is in %q, want it left in Draft", got)
+	}
+}
+
+func TestAStageThatFinishesBeforeTheLimitIsNotAffected(t *testing.T) {
+	stages := testStages()
+	stages[0].MaxAttempts = attemptLimit(2)
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+
+	decisions := mustDispatch(t, New(stages, b, reporting("succeeded")))
+
+	if got := columnOf(t, b, "T-1"); got != "Review" || decisions[0].Reason != "" {
+		t.Errorf("T-1 is in %q with reason %q, want Review and no reason", got, decisions[0].Reason)
 	}
 }

@@ -112,9 +112,21 @@ func (e *Engine) Dispatch() ([]Decision, error) {
 }
 
 func (e *Engine) runStage(ticket board.Ticket, stage config.Stage) Decision {
+	if limitErr := attemptLimitReached(stage, e.history[ticket.ID][stage.ID]); limitErr != nil {
+		return e.route(ticket, stage, Result{}, limitErr, e.history[ticket.ID][stage.ID])
+	}
 	result, runErr := e.runner.Run(RunRequest{Stage: stage, TicketID: ticket.ID})
 	counts := e.history.record(ticket.ID, stage.ID, runErr != nil || result.Outcome == failedOutcome)
 	return e.route(ticket, stage, result, runErr, counts)
+}
+
+// attemptLimitReached returns an error, to be routed like a failed run, when the stage has run its limit for this ticket.
+func attemptLimitReached(stage config.Stage, counts Counts) error {
+	limit := stage.AttemptLimit()
+	if counts.RunsSincePerson < limit {
+		return nil
+	}
+	return fmt.Errorf("attempt limit reached: ran %d times without a person deciding (limit %d)", counts.RunsSincePerson, limit)
 }
 
 // resumeAfterPerson treats a person's outcome like a stage result.

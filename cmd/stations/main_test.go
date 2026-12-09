@@ -442,3 +442,22 @@ func TestDryRunWritesNoEventLog(t *testing.T) {
 		t.Error("a dry run wrote an event log")
 	}
 }
+
+func TestDispatchStopsAStageThatAlwaysLoopsAfterTheAttemptLimit(t *testing.T) {
+	dir := t.TempDir()
+	configPath := writeFile(t, dir, "factory.json", `{"stages":[
+		{"id":"loop","name":"Loop","kind":"script","column":"Loop","run":"echo '{\"outcome\":\"succeeded\"}' > stage-result.json",
+		 "maxAttempts":2,"transitions":[{"when":"outcome == 'succeeded'","to":"loop"}],"onError":"help"},
+		{"id":"help","name":"Help","kind":"human","column":"Help"}]}`)
+	boardPath := writeFile(t, dir, "board.json", `{"tickets":[{"id":"T-1","column":"Loop"}]}`)
+
+	for run := 1; run <= 3; run++ {
+		if code, _, stderr := runCommand("dispatch", configPath, boardPath); code != 0 {
+			t.Fatalf("run %d: exit code = %d (stderr: %q)", run, code, stderr)
+		}
+	}
+
+	if got := columnsOnBoard(t, boardPath)["T-1"]; got != "Help" {
+		t.Errorf("T-1 is in %q after three separate runs, want Help once the limit of 2 was reached", got)
+	}
+}

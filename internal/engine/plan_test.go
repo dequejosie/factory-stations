@@ -112,3 +112,16 @@ func TestPlanSaysWhyWhenAPersonsOutcomePointsAtAMissingStage(t *testing.T) {
 		t.Errorf("plan is missing:\n%s\nfull plan:\n%s", want, got)
 	}
 }
+
+func TestPlanSaysWhenATicketHasReachedTheAttemptLimit(t *testing.T) {
+	stages := testStages()
+	stages[0].MaxAttempts = attemptLimit(2)
+	tickets := []board.Ticket{{ID: "T-1", Column: "Draft"}}
+	history := History{"T-1": {"draft": Counts{Attempts: 2, RunsSincePerson: 2}}}
+
+	plan := Plan(stages, tickets, history).String()
+
+	if !strings.Contains(plan, "attempt limit") || strings.Contains(plan, "would run") {
+		t.Errorf("plan = %q, want it to say the limit is reached and not that the stage would run", plan)
+	}
+}

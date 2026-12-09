@@ -57,6 +57,18 @@ type Stage struct {
 	OnTimeout   string                     `json:"onTimeout"`
 	Trigger     string                     `json:"trigger"`
 	Settings    map[string]json.RawMessage `json:"settings"`
+	// MaxAttempts is a pointer so that an explicit 0 can be rejected. omitempty keeps the fingerprint of every config that does not set it.
+	MaxAttempts *int `json:"maxAttempts,omitempty"`
+}
+
+const DefaultMaxAttempts = 3
+
+// AttemptLimit is how many times the engine runs this stage for one ticket before a person has to step in.
+func (s Stage) AttemptLimit() int {
+	if s.MaxAttempts == nil {
+		return DefaultMaxAttempts
+	}
+	return *s.MaxAttempts
 }
 
 type Exit struct {

@@ -43,6 +43,8 @@ func TestLoadRejectsInvalidConfigs(t *testing.T) {
 		{"script without run", "script-without-run.json", `stage "gate": kind script needs run`},
 		{"condition that does not parse", "bad-condition.json", `stage "gate", transition 1: invalid condition`},
 		{"duplicate column", "duplicate-column.json", `stage "help": column "Gate" is already used by stage "gate"`},
+		{"max attempts of zero", "max-attempts-zero.json", `stage "gate": maxAttempts must be 1 or more`},
+		{"max attempts on a human stage", "max-attempts-on-human.json", `stage "help": maxAttempts does nothing on a human stage`},
 		{"no stages", "no-stages.json", `no stages`},
 		{"misspelled key", "unknown-key.json", `unknown field "transitons"`},
 	}
@@ -138,5 +140,25 @@ func TestFingerprintChangesWhenAnyPartOfAStageChanges(t *testing.T) {
 		if Fingerprint(stages) == original {
 			t.Errorf("changing %s did not change the fingerprint", name)
 		}
+	}
+}
+
+func TestAttemptLimitIsTheStagesOwnOrTheDefault(t *testing.T) {
+	two := 2
+	if got := (Stage{MaxAttempts: &two}).AttemptLimit(); got != 2 {
+		t.Errorf("limit with maxAttempts 2 = %d, want 2", got)
+	}
+	if got := (Stage{}).AttemptLimit(); got != DefaultMaxAttempts || DefaultMaxAttempts != 3 {
+		t.Errorf("limit with none set = %d, want the default of 3", got)
+	}
+}
+
+func TestAStageWithoutMaxAttemptsKeepsItsFingerprint(t *testing.T) {
+	encoded, err := json.Marshal(Stage{ID: "draft"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "maxAttempts") {
+		t.Errorf("encoded stage %s names maxAttempts, which would change every saved fingerprint", encoded)
 	}
 }
