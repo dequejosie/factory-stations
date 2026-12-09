@@ -28,6 +28,8 @@ type Result struct {
 type RunRequest struct {
 	Stage    config.Stage
 	TicketID string
+	// Attempt counts the runs of this stage for this ticket, starting at 1.
+	Attempt int
 	// Timeout is how long the Runner may take. Zero means no limit.
 	Timeout time.Duration
 }
@@ -130,7 +132,7 @@ func (e *Engine) runStage(ticket board.Ticket, stage config.Stage) Decision {
 		return e.route(ticket, stage, Result{}, limitErr, e.history[ticket.ID][stage.ID])
 	}
 	timeout, _ := stage.TimeoutLimit() // validate has already rejected a bad timeout
-	result, runErr := e.runner.Run(RunRequest{Stage: stage, TicketID: ticket.ID, Timeout: timeout})
+	result, runErr := e.runner.Run(RunRequest{Stage: stage, TicketID: ticket.ID, Attempt: e.history[ticket.ID][stage.ID].Attempts + 1, Timeout: timeout})
 	counts := e.history.record(ticket.ID, stage.ID, runErr != nil || result.Outcome == failedOutcome)
 	return e.route(ticket, stage, result, runErr, counts)
 }

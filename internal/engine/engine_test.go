@@ -640,3 +640,23 @@ func TestTheRunnerIsGivenTheStagesTimeout(t *testing.T) {
 		t.Errorf("runner was given %v, want 90s", given)
 	}
 }
+
+func TestDispatchTellsTheRunnerWhichAttemptItIs(t *testing.T) {
+	stages := testStages()
+	stages[0].Transitions = []config.Transition{{When: "outcome == 'failed'", To: "draft"}}
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+	var attempts []int
+	runner := RunnerFunc(func(request RunRequest) (Result, error) {
+		attempts = append(attempts, request.Attempt)
+		return Result{Outcome: "failed"}, nil
+	})
+	e := New(stages, b, runner)
+
+	for range 3 {
+		mustDispatch(t, e)
+	}
+
+	if !slices.Equal(attempts, []int{1, 2, 3}) {
+		t.Errorf("attempts = %v, want [1 2 3]", attempts)
+	}
+}

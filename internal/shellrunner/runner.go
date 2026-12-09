@@ -16,13 +16,20 @@ import (
 )
 
 const (
-	resultFileName = "stage-result.json"
-	pipeCloseWait  = time.Second
+	resultFileName   = "stage-result.json"
+	settingsFileName = "stage-settings.json"
+	pipeCloseWait    = time.Second
 )
 
 // Runner runs a stage's `run` command in an empty temporary folder
 // and reads the stage-result.json file the command writes there.
 type Runner struct{}
+
+// settingsFile is the format of stage-settings.json. The command reads it; the engine never does.
+type settingsFile struct {
+	AttemptID string                     `json:"attemptId"`
+	Settings  map[string]json.RawMessage `json:"settings"`
+}
 
 // resultFile is the format of stage-result.json. It is kept here so the engine never learns it.
 type resultFile struct {
@@ -51,7 +58,16 @@ func (Runner) Run(request engine.RunRequest) (engine.Result, error) {
 	}
 	command := exec.CommandContext(ctx, "sh", "-c", stage.Run)
 	command.Dir = workDir
-	command.Env = append(os.Environ(), "STATIONS_TICKET_ID="+request.TicketID, "STATIONS_STAGE_ID="+stage.ID)
+	attemptID := fmt.Sprintf("%s/%s/%d", request.TicketID, stage.ID, request.Attempt)
+	settingsPath := filepath.Join(workDir, settingsFileName)
+	if err := writeSettings(settingsPath, settingsFile{AttemptID: attemptID, Settings: stage.Settings}); err != nil {
+		return engine.Result{}, err
+	}
+	command.Env = append(os.Environ(),
+		"STATIONS_TICKET_ID="+request.TicketID,
+		"STATIONS_STAGE_ID="+stage.ID,
+		"STATIONS_ATTEMPT_ID="+attemptID,
+		"STATIONS_SETTINGS_FILE="+settingsPath)
 	// Killing only the shell would leave the commands it started running, so the command gets its own process group and the whole group is killed.
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
@@ -65,6 +81,14 @@ func (Runner) Run(request engine.RunRequest) (engine.Result, error) {
 		return engine.Result{}, fmt.Errorf("command failed: %w: %s", err, output)
 	}
 	return readResult(filepath.Join(workDir, resultFileName))
+}
+
+func writeSettings(path string, settings settingsFile) error {
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
 }
 
 func readResult(path string) (engine.Result, error) {

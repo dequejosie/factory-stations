@@ -1,6 +1,7 @@
 package shellrunner
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -134,4 +135,46 @@ func processEnds(pid int) bool {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return false
+}
+
+func TestRunnerGivesTheCommandAnAttemptIdThatChangesWithTheAttempt(t *testing.T) {
+	command := `printf '{"outcome":"%s"}' "$STATIONS_ATTEMPT_ID" > stage-result.json`
+
+	first, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1", Attempt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1", Attempt: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if first.Outcome != "T-1/write/1" || second.Outcome != "T-1/write/2" {
+		t.Errorf("attempt ids = %q and %q, want T-1/write/1 and T-1/write/2", first.Outcome, second.Outcome)
+	}
+}
+
+func TestRunnerWritesTheStageSettingsAndAttemptIdToAFileTheCommandCanFind(t *testing.T) {
+	copyPath := filepath.Join(t.TempDir(), "settings-copy.json")
+	stage := scriptStage(`cp "$STATIONS_SETTINGS_FILE" ` + copyPath + `; echo '{"outcome":"succeeded"}' > stage-result.json`)
+	stage.Settings = map[string]json.RawMessage{"threshold": json.RawMessage(`3`)}
+
+	if _, err := (Runner{}).Run(engine.RunRequest{Stage: stage, TicketID: "T-1", Attempt: 2}); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(copyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		AttemptID string                     `json:"attemptId"`
+		Settings  map[string]json.RawMessage `json:"settings"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.AttemptID != "T-1/write/2" || string(got.Settings["threshold"]) != "3" {
+		t.Errorf("settings file = %s, want attemptId T-1/write/2 and threshold 3", data)
+	}
 }
