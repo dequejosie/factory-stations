@@ -58,9 +58,9 @@ type Stage struct {
 	OnTimeout   string                     `json:"onTimeout"`
 	Trigger     string                     `json:"trigger"`
 	Settings    map[string]json.RawMessage `json:"settings"`
-	// MaxAttempts is a pointer so that an explicit 0 can be rejected. omitempty keeps the fingerprint of every config that does not set it.
+	// MaxAttempts is a pointer so that an explicit 0 can be rejected.
 	MaxAttempts *int `json:"maxAttempts,omitempty"`
-	// Timeout is a duration such as "10m". Empty means no limit. omitempty keeps the fingerprint of configs that do not set it.
+	// Timeout is a duration such as "10m". Empty means no limit.
 	Timeout string `json:"timeout,omitempty"`
 }
 
@@ -125,6 +125,7 @@ func Load(path string) ([]Stage, error) {
 
 // Fingerprint hashes the whole stage list, so a changed config can be noticed.
 // Setting values are compacted by the encoder, so spacing in a settings value does not change the hash.
+// History files keep this hash between versions, so a new optional Stage field needs omitempty.
 func Fingerprint(stages []Stage) string {
 	encoded, err := json.Marshal(stages)
 	if err != nil {

@@ -51,8 +51,15 @@ type Decision struct {
 	Reason   string
 	// Matched is the `when` that chose the target. It is empty when a fallback (onError) or nothing did.
 	Matched string
-	// Column is the column of To, kept here so an event log needs no stage list.
-	Column string
+}
+
+// TargetColumn is the column of To, or "" when the ticket was not moved.
+func (d Decision) TargetColumn(stages []config.Stage) string {
+	if d.To == "" {
+		return ""
+	}
+	target, _ := stageByID(stages, d.To)
+	return target.Column
 }
 
 func (d Decision) String() string {
@@ -151,7 +158,6 @@ func (e *Engine) route(ticket board.Ticket, stage config.Stage, result Result, r
 	targetStage, _ := stageByID(e.stages, decision.To)
 	if err := e.board.Move(ticket.ID, targetStage.Column); err != nil {
 		decision.To = ""
-		decision.Column = ""
 		decision.Reason = fmt.Sprintf("could not move to %q: %v", targetStage.Column, err)
 	}
 	return decision
@@ -170,7 +176,6 @@ func decide(stages []config.Stage, ticket board.Ticket, stage config.Stage, resu
 		return decision
 	}
 	decision.To = targetStage.ID
-	decision.Column = targetStage.Column
 	return decision
 }
 

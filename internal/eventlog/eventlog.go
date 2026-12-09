@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
 )
 
@@ -21,7 +22,7 @@ type event struct {
 }
 
 // Append adds one line for each decision. With no decisions it creates no file.
-func Append(path string, at time.Time, decisions []engine.Decision) error {
+func Append(path string, at time.Time, stages []config.Stage, decisions []engine.Decision) error {
 	if len(decisions) == 0 {
 		return nil
 	}
@@ -33,7 +34,7 @@ func Append(path string, at time.Time, decisions []engine.Decision) error {
 	for _, decision := range decisions {
 		line := event{
 			Time: at.UTC().Format(time.RFC3339), Ticket: decision.TicketID, Stage: decision.From,
-			Outcome: decision.Outcome, Matched: decision.Matched, Reason: decision.Reason, Column: decision.Column,
+			Outcome: decision.Outcome, Matched: decision.Matched, Reason: decision.Reason, Column: decision.TargetColumn(stages),
 		}
 		if err := encoder.Encode(line); err != nil {
 			file.Close()

@@ -129,6 +129,14 @@ func TestFingerprintIsTheSameForTheSameStages(t *testing.T) {
 	}
 }
 
+func TestFingerprintOfAFixedConfigNeverChanges(t *testing.T) {
+	const savedInEveryHistoryFile = "95d3b740214d93dff753b9c72af9ff4279c6020d112c650bf703e4ff74264700"
+	if got := Fingerprint(fingerprintStages()); got != savedInEveryHistoryFile {
+		t.Errorf("Fingerprint() = %s, want %s. The stage encoding changed, so every saved history would refuse its config. "+
+			"Give a new optional field omitempty", got, savedInEveryHistoryFile)
+	}
+}
+
 func TestFingerprintChangesWhenAnyPartOfAStageChanges(t *testing.T) {
 	changes := map[string]func(stages []Stage){
 		"a transition":    func(s []Stage) { s[0].Transitions[0].When = "outcome == 'failed'" },
@@ -157,16 +165,6 @@ func TestAttemptLimitIsTheStagesOwnOrTheDefault(t *testing.T) {
 	}
 }
 
-func TestAStageWithoutMaxAttemptsKeepsItsFingerprint(t *testing.T) {
-	encoded, err := json.Marshal(Stage{ID: "draft"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), "maxAttempts") {
-		t.Errorf("encoded stage %s names maxAttempts, which would change every saved fingerprint", encoded)
-	}
-}
-
 func TestTimeoutLimitParsesTheDuration(t *testing.T) {
 	limit, err := (Stage{Timeout: "90s"}).TimeoutLimit()
 	if err != nil || limit != 90*time.Second {
@@ -174,15 +172,5 @@ func TestTimeoutLimitParsesTheDuration(t *testing.T) {
 	}
 	if limit, err := (Stage{}).TimeoutLimit(); err != nil || limit != 0 {
 		t.Errorf("TimeoutLimit() with none set = %v, %v, want 0 (no limit)", limit, err)
-	}
-}
-
-func TestAStageWithoutTimeoutKeepsItsFingerprint(t *testing.T) {
-	encoded, err := json.Marshal(Stage{ID: "draft"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), "timeout") {
-		t.Errorf("encoded stage %s names timeout, which would change every saved fingerprint", encoded)
 	}
 }

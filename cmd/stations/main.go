@@ -188,7 +188,7 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	if err := eventlog.Append(eventsPathFor(source.statePath), time.Now(), decisions); err != nil {
+	if err := eventlog.Append(eventsPathFor(source.statePath), time.Now(), stages, decisions); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}

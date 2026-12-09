@@ -264,7 +264,7 @@ Checked by hand: adding Status options through the API keeps the Status of items
 
 ## Slice 6b - the history file records the config and each decision  (Claude writes, you review)  [done]
 
-Principles: 2 (the history file already has one reader and writer; the config hash and the event log go through the same one), 3 (hashing the config is its own small piece), 4 (the history may later live on the board for CI, so keep it behind that one function).
+Principles: 2 (the history file already has one reader and writer; the config hash goes through the same one), 3 (hashing the config is its own small piece, and so is the event log, because slice 12 adds events the history does not need), 4 (the history may later live on the board for CI, so keep it behind that one function).
 
 A renamed column or a changed `when` in the middle of a ticket's life can send tickets somewhere nobody planned. The engine should refuse to resume when the config changed. And when a ticket moves somewhere surprising, today only the printed line says why, and it is gone after the run.
 
