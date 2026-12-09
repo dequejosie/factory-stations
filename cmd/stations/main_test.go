@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dequejosie/factory-stations/internal/board"
+	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
 	"github.com/dequejosie/factory-stations/internal/lockfile"
 )
@@ -483,5 +485,60 @@ func TestDispatchMovesATimedOutTicketToTheOnTimeoutStageQuickly(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed > 10*time.Second {
 		t.Errorf("dispatch took %v for a 1s limit", elapsed)
+	}
+}
+
+func TestRouterSendsEachKindToItsOwnRunner(t *testing.T) {
+	var ranOn []string
+	runnerNamed := func(name string) engine.Runner {
+		return engine.RunnerFunc(func(engine.RunRequest) (engine.Result, error) {
+			ranOn = append(ranOn, name)
+			return engine.Result{}, nil
+		})
+	}
+	router := routeByKind(map[config.Kind]engine.Runner{
+		config.KindScript: runnerNamed("script runner"),
+		config.KindAgent:  runnerNamed("agent runner"),
+	})
+
+	router.Run(engine.RunRequest{Stage: config.Stage{Kind: config.KindAgent}})
+	router.Run(engine.RunRequest{Stage: config.Stage{Kind: config.KindScript}})
+
+	if !slices.Equal(ranOn, []string{"agent runner", "script runner"}) {
+		t.Errorf("ran on %v, want the agent runner and then the script runner", ranOn)
+	}
+}
+
+func TestRouterReturnsAnErrorForAKindWithNoRunner(t *testing.T) {
+	router := routeByKind(map[config.Kind]engine.Runner{})
+
+	_, err := router.Run(engine.RunRequest{Stage: config.Stage{ID: "gate", Kind: config.KindHuman}})
+
+	if err == nil || !strings.Contains(err.Error(), "human") {
+		t.Errorf("err = %v, want an error naming the kind human", err)
+	}
+}
+
+func TestDispatchMovesATicketThroughAnAgentStageRunByTheConfiguredCommand(t *testing.T) {
+	dir := t.TempDir()
+	configPath := writeFile(t, dir, "factory.json", `{
+	  "agentCommand": "echo '{\"outcome\":\"succeeded\",\"cost\":0.25}' > stage-result.json",
+	  "stages": [
+	    { "id": "think", "name": "Think", "kind": "agent", "column": "Think", "skills": ["small-skill"], "timeout": "1m",
+	      "transitions": [ { "when": "outcome == 'succeeded'", "to": "review" } ], "onError": "review" },
+	    { "id": "review", "name": "Review", "kind": "human", "column": "Review" }
+	  ]}`)
+	boardPath := writeFile(t, dir, "board.json", `{"tickets":[{"id":"T-1","column":"Think"}]}`)
+
+	code, stdout, stderr := runCommand("dispatch", configPath, boardPath)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	if want := `T-1: think -> review (outcome "succeeded")`; !strings.Contains(stdout, want) {
+		t.Errorf("stdout is missing %q:\n%s", want, stdout)
+	}
+	if got := columnsOnBoard(t, boardPath)["T-1"]; got != "Review" {
+		t.Errorf("T-1 is in %q, want Review", got)
 	}
 }

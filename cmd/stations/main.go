@@ -172,7 +172,10 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		return exitInvalid
 	}
 
-	e := engine.New(stages, openedBoard, shellrunner.Runner{})
+	e := engine.New(stages, openedBoard, routeByKind(map[config.Kind]engine.Runner{
+		config.KindScript: shellrunner.Runner{},
+		config.KindAgent:  shellrunner.AgentRunner{Command: loaded.AgentCommand},
+	}))
 	e.Restore(saved.Counts)
 	decisions, err := e.Dispatch()
 	if err != nil {
@@ -195,6 +198,17 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		return exitInvalid
 	}
 	return exitOK
+}
+
+// routeByKind picks the runner for a stage by its kind. A kind with no runner is an error, which the engine sends to onError.
+func routeByKind(runners map[config.Kind]engine.Runner) engine.Runner {
+	return engine.RunnerFunc(func(request engine.RunRequest) (engine.Result, error) {
+		runner, found := runners[request.Stage.Kind]
+		if !found {
+			return engine.Result{}, fmt.Errorf("no runner for kind %q", request.Stage.Kind)
+		}
+		return runner.Run(request)
+	})
 }
 
 func initBoard(configPath, boardArg string, dryRun bool, stdout, stderr io.Writer, github githubboard.Client) int {
