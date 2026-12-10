@@ -5,7 +5,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 
 ## Where things stand
 
-**Done** means the code is built with its tests and `go test ./...` passes (last run 2026-12-09). **Not started** means the slice is only a plan: there is no code for it yet.
+**Done** means the code is built with its tests and `go test ./...` passes (last run 2026-12-10). **Not started** means the slice is only a plan: there is no code for it yet.
 
 | Slice | What | Status |
 |---|---|---|
@@ -20,7 +20,8 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 6b | history file records the config and each decision | done |
 | 6c | an attempt limit the engine applies | done |
 | 7 | a time limit for stage commands | done |
-| 8 | the agent stage | not started |
+| 8 | the agent stage | done, and checked by hand |
+| 8b | a working folder per ticket | built, hand check pending |
 | 9a | lanes | not started |
 | 9b | budget and hours | not started |
 | 10 | install, release and CI | not started |
@@ -48,6 +49,7 @@ Each word has one meaning. If a doc or test needs a second meaning, pick a new w
 - **Fingerprint:** a hash of the whole stage list. The history file keeps it, so a changed config is noticed.
 - **Attempt id:** `<ticket>/<stage>/<attempt>`. A stage puts it in what it creates outside, so a second run finds it instead of creating it twice.
 - **Event log:** a file with one line per decision, saying which rule matched.
+- **Ticket folder:** a folder for one ticket, with a checkout of each repo on the ticket's own branch. Stage commands run in it when the config has `repos`.
 - **Slice:** one small piece of building this project. It has nothing to do with stages.
 
 ## The boundary: engine repo vs use-case repo
@@ -95,6 +97,7 @@ factory-stations/
   internal/lockfile/          one dispatch at a time on this computer (slice 6a)
   internal/eventlog/          one JSON line per decision (slice 6b)
   internal/atomicfile/        saves a file so a crash never leaves half of it
+  internal/workdir/           makes and removes each ticket's folder (slice 8b)
   internal/expr/              the `when` condition language
   testdata/                   example configs, good and bad
   examples/three-stage.json   the config used to prove the engine is generic
@@ -119,6 +122,23 @@ factory-stations/
 Stage properties: `id`, `name`, `kind` (agent | script | human | done), `column`, `skills`,
 `run` (script command), `maxAttempts`, `timeout`, `lane`, `entry` ("manual" or empty), `transitions`
 (ordered list of `when` + `to`), `onError`, `onTimeout`, `trigger`, `settings`. The first stage in the list is where new tickets enter.
+
+Top-level properties, all optional:
+- `agentCommand`: the shell command an `agent` stage runs (slice 8).
+- `repos`: repo names, such as `["web-app", "api"]`. With `repos`, each ticket gets a ticket folder (slice 8b).
+- `reposDir`: the folder that holds one clone of each repo, named after the repo. Needed with `repos`.
+- `workRoot`: the folder that holds the ticket folders. Needed with `repos`. Keep it outside every clone.
+
+`reposDir` and `workRoot` may start with `~/` for the home folder.
+
+What every stage command (script or agent) gets:
+- `STATIONS_TICKET_ID`, `STATIONS_STAGE_ID` and `STATIONS_ATTEMPT_ID`.
+- `STATIONS_RESULT_FILE`: the path to write `stage-result.json` to. It is never inside a repo.
+- `STATIONS_SETTINGS_FILE`: the path of `stage-settings.json`, which holds the attempt id and the stage's `settings`.
+- `STATIONS_REPO_PATH_<NAME>`: with `repos`, the checkout of each repo. `<NAME>` is the repo name in capitals, with `-` turned into `_`.
+- An `agent` stage also gets `STATIONS_PROMPT`.
+
+The command runs in the ticket folder when the config has `repos`, and in a new empty folder when it does not.
 
 ## Slice 1 - schema and `stations validate`  (YOU write, Claude reviews)  [done]
 
@@ -360,7 +380,7 @@ Decided:
 - Hand testing uses Claude Code only for now. It passed: a ticket moved through an `agent` stage. The result's `cost` reaches the engine but nothing stores it yet, so slice 9b must record it. A second headless tool is not tried yet, so do not claim provider-neutral until one is.
 - A CI machine needs the chosen AI tool installed and signed in. Slice 10 must cover that.
 
-## Slice 8b - a working folder per ticket  (Claude writes, you review)  [not started, draft]
+## Slice 8b - a working folder per ticket  (Claude writes, you review)  [built, hand check pending]
 
 Principles: 1 (the runners get a folder from a small piece and do not know how it was made), 2 (the rule that turns a ticket id into a safe name is written once), 3 (making and removing a ticket's folder is its own piece, not part of the engine or the runners), 4 (one `repos` list for the whole flow; merge order, per-stage repos and a `defaultBranch` field are left for later).
 
@@ -400,6 +420,17 @@ Decided:
 - The board does not carry a ticket's title or body, because that is a different job from saying where tickets are. The agent fetches the issue itself, so its stage must allow read access to it, for example `gh issue view`.
 - Branches and the folder are kept while a ticket waits at a `human` stage, however long, and removed only at `done`.
 - Cleanup does not block `done`: the work is finished and only the cleanup is stuck.
+
+Decided while building (each can change later):
+- The safe name: every run of characters other than letters, digits and `_` becomes one `-`, and `-` is trimmed from both ends. So `..` gives an empty name, which is an error.
+- `validate` also rejects a repo name that is not a single folder name (such as `../app`), so nothing is made outside `workRoot`.
+- A ticket the engine moves to `done` is cleaned up in the same `dispatch`, not one run later.
+- With `repos` set, `dispatch` lists the board once more before it starts, to find two tickets that give the same name. On a GitHub board that is one more listing per run.
+- "Uncommitted changes" means anything `git status --porcelain` shows, new files included. "Pushed" means the commit is on some remote branch that the clone knows about. Cleanup does not fetch first.
+- The new branch does not track `origin/HEAD`, so a plain `git push` cannot push to the main branch.
+- Cleanup does nothing when the ticket folder is gone, because the folder is removed last. A branch left behind after someone deletes the folder by hand stays. If the ticket comes back, its next stage fails with an error naming that branch.
+- The empty folder a command runs in (without `repos`) is now really empty: `stage-settings.json` moved to its own folder.
+- Checked by hand with the real binary and two script stages: the folder and branches were there while the ticket waited at a `human` stage, and gone after `done`. A branch with unpushed commits was kept and reported, and removed on the next run after a push. `--dry-run` made nothing. The check with an `agent` stage is still to do.
 
 ## Slice 9a - lanes  (Claude writes, you review)  [not started, draft]
 
