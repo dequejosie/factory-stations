@@ -17,6 +17,7 @@ import (
 	"github.com/dequejosie/factory-stations/internal/graph"
 	"github.com/dequejosie/factory-stations/internal/lockfile"
 	"github.com/dequejosie/factory-stations/internal/shellrunner"
+	"github.com/dequejosie/factory-stations/internal/workdir"
 )
 
 const (
@@ -172,10 +173,22 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		return exitInvalid
 	}
 
-	e := engine.New(stages, openedBoard, routeByKind(map[config.Kind]engine.Runner{
+	runner := routeByKind(map[config.Kind]engine.Runner{
 		config.KindScript: shellrunner.Runner{},
 		config.KindAgent:  shellrunner.AgentRunner{Command: loaded.AgentCommand},
-	}))
+	})
+	var folders *workdir.Folders
+	if len(loaded.Repos) > 0 {
+		if folders, err = ticketFolders(loaded, openedBoard); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitInvalid
+		}
+		runner = inTicketFolder(folders, runner)
+	}
+	e := engine.New(stages, openedBoard, runner)
+	if folders != nil {
+		e.CleanUpWith(folders)
+	}
 	e.Restore(saved.Counts)
 	decisions, err := e.Dispatch()
 	if err != nil {
@@ -208,6 +221,32 @@ func routeByKind(runners map[config.Kind]engine.Runner) engine.Runner {
 			return engine.Result{}, fmt.Errorf("no runner for kind %q", request.Stage.Kind)
 		}
 		return runner.Run(request)
+	})
+}
+
+// ticketFolders is given every ticket on the board, so two tickets that would share a folder are refused.
+func ticketFolders(loaded config.Config, b board.Board) (*workdir.Folders, error) {
+	tickets, err := b.Tickets()
+	if err != nil {
+		return nil, err
+	}
+	ticketIDs := make([]string, len(tickets))
+	for i, ticket := range tickets {
+		ticketIDs[i] = ticket.ID
+	}
+	return workdir.New(workdir.Layout{Repos: loaded.Repos, ReposDir: loaded.ReposDir, WorkRoot: loaded.WorkRoot}, ticketIDs)
+}
+
+// inTicketFolder makes or reuses the ticket's folder before each stage runs. A folder that cannot be
+// made is an error, which the engine sends to onError.
+func inTicketFolder(folders *workdir.Folders, next engine.Runner) engine.Runner {
+	return engine.RunnerFunc(func(request engine.RunRequest) (engine.Result, error) {
+		folder, err := folders.Prepare(request.TicketID)
+		if err != nil {
+			return engine.Result{}, err
+		}
+		request.WorkDir, request.RepoPaths = folder.Path, folder.RepoPaths
+		return next.Run(request)
 	})
 }
 

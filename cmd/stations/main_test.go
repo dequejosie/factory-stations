@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
 	"github.com/dequejosie/factory-stations/internal/lockfile"
+	"github.com/dequejosie/factory-stations/internal/workdir/gittest"
 )
 
 func runCommand(args ...string) (exitCode int, stdout, stderr string) {
@@ -541,4 +543,131 @@ func TestDispatchMovesATicketThroughAnAgentStageRunByTheConfiguredCommand(t *tes
 	if got := columnsOnBoard(t, boardPath)["T-1"]; got != "Review" {
 		t.Errorf("T-1 is in %q, want Review", got)
 	}
+}
+
+type repoFactory struct {
+	configPath, boardPath, reposDir, workRoot string
+}
+
+// newRepoFactory makes two throwaway repos and a factory whose first stage commits an edit in each,
+// and whose second stage checks both edits from the ticket's folder and pushes the branches.
+func newRepoFactory(t *testing.T, boardJSON string) repoFactory {
+	t.Helper()
+	gittest.Isolate(t)
+	dir := t.TempDir()
+	reposDir, workRoot := filepath.Join(dir, "clones"), filepath.Join(dir, "work")
+	gittest.Clone(t, reposDir, "app")
+	gittest.Clone(t, reposDir, "web-app")
+	configPath := writeFile(t, dir, "factory.json", `{
+	  "repos": ["app", "web-app"], "reposDir": "`+reposDir+`", "workRoot": "`+workRoot+`",
+	  "stages": [
+	    { "id": "edit", "name": "Edit", "kind": "script", "column": "Edit",
+	      "run": "for repo in \"$STATIONS_REPO_PATH_APP\" \"$STATIONS_REPO_PATH_WEB_APP\"; do echo edited >> \"$repo/README.md\" && git -C \"$repo\" commit -qam edit || exit 1; done; echo '{\"outcome\":\"succeeded\"}' > \"$STATIONS_RESULT_FILE\"",
+	      "transitions": [ { "when": "outcome == 'succeeded'", "to": "check" } ], "onError": "help" },
+	    { "id": "check", "name": "Check", "kind": "script", "column": "Check",
+	      "run": "grep -q edited app/README.md && grep -q edited web-app/README.md && git -C app push -q origin HEAD && git -C web-app push -q origin HEAD && echo '{\"outcome\":\"succeeded\"}' > \"$STATIONS_RESULT_FILE\"",
+	      "transitions": [ { "when": "outcome == 'succeeded'", "to": "review" } ], "onError": "help" },
+	    { "id": "review", "name": "Review", "kind": "human", "column": "Review",
+	      "transitions": [ { "when": "outcome == 'approved'", "to": "done" } ] },
+	    { "id": "help", "name": "Help", "kind": "human", "column": "Help" },
+	    { "id": "done", "name": "Done", "kind": "done", "column": "Done" }
+	  ]}`)
+	return repoFactory{configPath: configPath, boardPath: writeFile(t, dir, "board.json", boardJSON), reposDir: reposDir, workRoot: workRoot}
+}
+
+func mustDispatchOK(t *testing.T, args ...string) string {
+	t.Helper()
+	code, stdout, stderr := runCommand(append([]string{"dispatch"}, args...)...)
+	if code != 0 {
+		t.Fatalf("dispatch %v: exit code = %d (stderr: %q, stdout: %q)", args, code, stderr, stdout)
+	}
+	return stdout
+}
+
+func (f repoFactory) branchesLeft(t *testing.T, branch string) []string {
+	t.Helper()
+	var left []string
+	for _, repo := range []string{"app", "web-app"} {
+		if gittest.BranchExists(t, filepath.Join(f.reposDir, repo), branch) {
+			left = append(left, repo)
+		}
+	}
+	return left
+}
+
+func TestDispatchRunsStagesInTheTicketsFolderAndCleansItUpAtDone(t *testing.T) {
+	f := newRepoFactory(t, `{"tickets":[{"id":"owner/repo#12","column":"Edit"}]}`)
+	ticketFolder := filepath.Join(f.workRoot, "owner-repo-12")
+
+	mustDispatchOK(t, f.configPath, f.boardPath)
+	stdout := mustDispatchOK(t, f.configPath, f.boardPath)
+
+	if got := columnsOnBoard(t, f.boardPath)["owner/repo#12"]; got != "Review" {
+		t.Fatalf("the ticket is in %q, want Review after the edit and check stages\n%s", got, stdout)
+	}
+	if left := f.branchesLeft(t, "owner-repo-12"); len(left) != 2 {
+		t.Errorf("the ticket's branch is in %v, want both repos while it waits for a person", left)
+	}
+	if _, err := os.Stat(ticketFolder); err != nil {
+		t.Errorf("the ticket folder is gone while the ticket waits for a person: %v", err)
+	}
+
+	writeFile(t, filepath.Dir(f.boardPath), "board.json", `{"tickets":[{"id":"owner/repo#12","column":"Review","outcome":"approved"}]}`)
+	stdout = mustDispatchOK(t, f.configPath, f.boardPath)
+
+	if _, err := os.Stat(ticketFolder); err == nil {
+		t.Errorf("the ticket folder is still there after done\n%s", stdout)
+	}
+	if left := f.branchesLeft(t, "owner-repo-12"); len(left) != 0 {
+		t.Errorf("the ticket's branch is still in %v after done", left)
+	}
+}
+
+func TestDispatchDryRunLeavesTheWorkFolderAndClonesAsTheyWere(t *testing.T) {
+	f := newRepoFactory(t, `{"tickets":[{"id":"T-1","column":"Edit"}]}`)
+	mustDispatchOK(t, f.configPath, f.boardPath)
+	writeFile(t, filepath.Dir(f.boardPath), "board.json", `{"tickets":[{"id":"T-1","column":"Done"},{"id":"T-2","column":"Edit"}]}`)
+	before := f.snapshot(t)
+
+	mustDispatchOK(t, "--dry-run", f.configPath, f.boardPath)
+
+	if after := f.snapshot(t); after != before {
+		t.Errorf("the dry run changed the work folder or the clones:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+func TestDispatchCleansUpATicketAPersonMovedToDone(t *testing.T) {
+	f := newRepoFactory(t, `{"tickets":[{"id":"T-1","column":"Edit"}]}`)
+	mustDispatchOK(t, f.configPath, f.boardPath)
+	gittest.Run(t, filepath.Join(f.reposDir, "app"), "push", "-q", "origin", "T-1")
+	gittest.Run(t, filepath.Join(f.reposDir, "web-app"), "push", "-q", "origin", "T-1")
+	writeFile(t, filepath.Dir(f.boardPath), "board.json", `{"tickets":[{"id":"T-1","column":"Done"}]}`)
+
+	stdout := mustDispatchOK(t, f.configPath, f.boardPath)
+
+	if _, err := os.Stat(filepath.Join(f.workRoot, "T-1")); err == nil {
+		t.Errorf("the ticket folder is still there\n%s", stdout)
+	}
+	if left := f.branchesLeft(t, "T-1"); len(left) != 0 {
+		t.Errorf("the ticket's branch is still in %v", left)
+	}
+}
+
+// snapshot lists every file in the work folder, and each clone's refs, worktrees and last fetch.
+func (f repoFactory) snapshot(t *testing.T) string {
+	t.Helper()
+	var out strings.Builder
+	filepath.WalkDir(f.workRoot, func(path string, _ os.DirEntry, _ error) error {
+		fmt.Fprintln(&out, path)
+		return nil
+	})
+	for _, repo := range []string{"app", "web-app"} {
+		clone := filepath.Join(f.reposDir, repo)
+		fmt.Fprintln(&out, gittest.Run(t, clone, "for-each-ref"))
+		fmt.Fprintln(&out, gittest.Run(t, clone, "worktree", "list", "--porcelain"))
+		if info, err := os.Stat(filepath.Join(clone, ".git", "FETCH_HEAD")); err == nil {
+			fmt.Fprintln(&out, "fetched at", info.ModTime())
+		}
+	}
+	return out.String()
 }
