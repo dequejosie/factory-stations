@@ -17,6 +17,7 @@ import (
 	"github.com/dequejosie/factory-stations/internal/eventlog"
 	"github.com/dequejosie/factory-stations/internal/githubboard"
 	"github.com/dequejosie/factory-stations/internal/graph"
+	"github.com/dequejosie/factory-stations/internal/historyfile"
 	"github.com/dequejosie/factory-stations/internal/lockfile"
 	"github.com/dequejosie/factory-stations/internal/shellrunner"
 	"github.com/dequejosie/factory-stations/internal/workdir"
@@ -110,7 +111,7 @@ func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, githu
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	saved, err := engine.LoadSaved(historyPathFor(source.statePath))
+	saved, err := historyfile.Load(historyPathFor(source.statePath))
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
@@ -164,7 +165,7 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		return exitInvalid
 	}
 	historyPath := historyPathFor(source.statePath)
-	saved, err := engine.LoadSaved(historyPath)
+	saved, err := historyfile.Load(historyPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
@@ -204,7 +205,7 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		fmt.Fprintln(stdout, "nothing to do")
 	}
 
-	if err := (engine.Saved{ConfigFingerprint: fingerprint, Counts: e.History()}).Save(historyPath); err != nil {
+	if err := (historyfile.Saved{ConfigFingerprint: fingerprint, Counts: e.History()}).Save(historyPath); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}

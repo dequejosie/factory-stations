@@ -96,6 +96,7 @@ factory-stations/
   internal/githubboard/       a board kept on a GitHub project (slice 6)
   internal/lockfile/          one dispatch at a time on this computer (slice 6a)
   internal/eventlog/          one JSON line per decision (slice 6b)
+  internal/historyfile/       keeps the engine's counts between runs in a file
   internal/atomicfile/        saves a file so a crash never leaves half of it
   internal/workdir/           makes and removes each ticket's folder (slice 8b)
   internal/workdir/gittest/   throwaway git repos for tests

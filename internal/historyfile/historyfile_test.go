@@ -1,16 +1,17 @@
-package engine
+package historyfile
 
 import (
+	"github.com/dequejosie/factory-stations/internal/engine"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
 func TestLoadSavedOfAMissingFileIsEmpty(t *testing.T) {
-	saved, err := LoadSaved(filepath.Join(t.TempDir(), "none.history.json"))
+	saved, err := Load(filepath.Join(t.TempDir(), "none.history.json"))
 
 	if err != nil || len(saved.Counts) != 0 || saved.ConfigFingerprint != "" {
-		t.Errorf("LoadSaved() = %+v, %v, want empty and no error", saved, err)
+		t.Errorf("Load() = %+v, %v, want empty and no error", saved, err)
 	}
 }
 
@@ -20,19 +21,19 @@ func TestLoadSavedRejectsAFileThatIsNotJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := LoadSaved(path); err == nil {
-		t.Error("LoadSaved() of a broken file returned no error")
+	if _, err := Load(path); err == nil {
+		t.Error("Load() of a broken file returned no error")
 	}
 }
 
 func TestSavedFingerprintAndCountsCanBeSavedAndLoadedAgain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "board.history.json")
-	saved := Saved{ConfigFingerprint: "abc", Counts: History{"T-1": {"draft": Counts{Attempts: 2}}}}
+	saved := Saved{ConfigFingerprint: "abc", Counts: engine.History{"T-1": {"draft": engine.Counts{Attempts: 2}}}}
 
 	if err := saved.Save(path); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := LoadSaved(path)
+	loaded, err := Load(path)
 
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +49,7 @@ func TestLoadSavedReadsTheOlderFileThatHeldOnlyCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	loaded, err := LoadSaved(path)
+	loaded, err := Load(path)
 
 	if err != nil {
 		t.Fatal(err)
@@ -64,10 +65,10 @@ func TestChangedConfigIsOnlyRefusedWhenSomethingHasRun(t *testing.T) {
 		saved Saved
 		want  bool
 	}{
-		{"same fingerprint", Saved{ConfigFingerprint: "abc", Counts: History{"T-1": {}}}, false},
-		{"different fingerprint", Saved{ConfigFingerprint: "abc", Counts: History{"T-1": {}}}, true},
+		{"same fingerprint", Saved{ConfigFingerprint: "abc", Counts: engine.History{"T-1": {}}}, false},
+		{"different fingerprint", Saved{ConfigFingerprint: "abc", Counts: engine.History{"T-1": {}}}, true},
 		{"empty history", Saved{ConfigFingerprint: "abc"}, false},
-		{"older file with no fingerprint", Saved{Counts: History{"T-1": {}}}, false},
+		{"older file with no fingerprint", Saved{Counts: engine.History{"T-1": {}}}, false},
 	}
 	current := map[string]string{"same fingerprint": "abc"}
 	for _, test := range tests {

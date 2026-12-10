@@ -13,6 +13,7 @@ import (
 	"github.com/dequejosie/factory-stations/internal/board"
 	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
+	"github.com/dequejosie/factory-stations/internal/historyfile"
 	"github.com/dequejosie/factory-stations/internal/lockfile"
 	"github.com/dequejosie/factory-stations/internal/workdir/gittest"
 )
@@ -180,7 +181,7 @@ func TestDispatchRunsStagesMovesTicketsAndSavesTheBoardAndCounts(t *testing.T) {
 	if columns["post-1"] != "Review" || columns["post-2"] != "Published" || columns["post-3"] != "Review" {
 		t.Errorf("columns on the saved board = %v", columns)
 	}
-	history, err := engine.LoadSaved(filepath.Join(filepath.Dir(boardPath), "board.history.json"))
+	history, err := historyfile.Load(filepath.Join(filepath.Dir(boardPath), "board.history.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +362,7 @@ func TestDispatchStoresTheConfigFingerprintAndKeepsGoingWhenItIsTheSame(t *testi
 	if code != 0 {
 		t.Fatalf("second run: exit code = %d (stderr: %q)", code, stderr)
 	}
-	saved, err := engine.LoadSaved(filepath.Join(filepath.Dir(boardPath), "board.history.json"))
+	saved, err := historyfile.Load(filepath.Join(filepath.Dir(boardPath), "board.history.json"))
 	if err != nil || saved.ConfigFingerprint == "" {
 		t.Errorf("saved = %+v, %v, want a stored fingerprint", saved, err)
 	}
