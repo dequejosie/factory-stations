@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/dequejosie/factory-stations/internal/expr"
@@ -121,8 +122,19 @@ func (s Stage) Exits() []Exit {
 // Config is the whole stations.json file.
 type Config struct {
 	// AgentCommand is the shell command an agent stage runs. It reads its prompt from STATIONS_PROMPT.
-	AgentCommand string  `json:"agentCommand,omitempty"`
-	Stages       []Stage `json:"stages"`
+	AgentCommand string `json:"agentCommand,omitempty"`
+	// Repos name clones in ReposDir. Each ticket gets a folder in WorkRoot with one checkout of each.
+	Repos    []string `json:"repos,omitempty"`
+	ReposDir string   `json:"reposDir,omitempty"`
+	WorkRoot string   `json:"workRoot,omitempty"`
+	Stages   []Stage  `json:"stages"`
+}
+
+const repoPathVariablePrefix = "STATIONS_REPO_PATH_"
+
+// RepoPathVariable is the environment variable that gives a stage command the checkout of one repo.
+func RepoPathVariable(repo string) string {
+	return repoPathVariablePrefix + strings.ToUpper(strings.ReplaceAll(repo, "-", "_"))
 }
 
 func Load(path string) (Config, error) {
@@ -147,6 +159,7 @@ func Load(path string) (Config, error) {
 // Setting values are compacted by the encoder, so spacing in a settings value does not change the hash.
 // History files keep this hash between versions, so a new optional Stage field needs omitempty.
 // A config with no agentCommand hashes only its stages, as the first history files did.
+// The same goes for a config with no repo fields.
 func Fingerprint(config Config) string {
 	encoded, err := json.Marshal(config.Stages)
 	if err != nil {
@@ -154,6 +167,13 @@ func Fingerprint(config Config) string {
 	}
 	if config.AgentCommand != "" {
 		encoded = append(encoded, config.AgentCommand...)
+	}
+	if len(config.Repos) > 0 || config.ReposDir != "" || config.WorkRoot != "" {
+		repoFields, err := json.Marshal(Config{Repos: config.Repos, ReposDir: config.ReposDir, WorkRoot: config.WorkRoot})
+		if err != nil {
+			panic(fmt.Sprintf("repo names and paths always encode: %v", err))
+		}
+		encoded = append(encoded, repoFields...)
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(encoded))
 }

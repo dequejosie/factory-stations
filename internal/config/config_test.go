@@ -53,6 +53,11 @@ func TestLoadRejectsInvalidConfigs(t *testing.T) {
 		{"agent stage without an agentCommand", "agent-without-command.json", `stage "gate": kind agent needs agentCommand`},
 		{"agent stage without a timeout", "agent-without-timeout.json", `stage "gate": kind agent needs a timeout`},
 		{"agent stage straight to done", "agent-straight-to-done.json", `stage "gate": an agent's success cannot go straight to done stage "done"`},
+		{"repos without reposDir", "repos-without-repos-dir.json", `repos needs reposDir`},
+		{"repos without workRoot", "repos-without-work-root.json", `repos needs workRoot`},
+		{"a repo listed twice", "repeated-repo.json", `repo "app" is listed twice`},
+		{"two repos with the same variable", "repos-with-the-same-variable.json", `repos "web-app" and "web_app" both give the variable STATIONS_REPO_PATH_WEB_APP`},
+		{"a repo name that is not a folder name", "repo-name-not-a-folder-name.json", `repo "../app": a repo name must be a single folder name`},
 		{"no stages", "no-stages.json", `no stages`},
 		{"misspelled key", "unknown-key.json", `unknown field "transitons"`},
 	}
@@ -189,6 +194,46 @@ func TestFingerprintChangesWhenTheAgentCommandChanges(t *testing.T) {
 
 	if Fingerprint(withCommand) == Fingerprint(fingerprintConfig()) {
 		t.Error("adding an agentCommand did not change the fingerprint")
+	}
+}
+
+func TestFingerprintChangesWhenTheRepoFieldsChange(t *testing.T) {
+	withRepos := func() Config {
+		config := fingerprintConfig()
+		config.Repos, config.ReposDir, config.WorkRoot = []string{"app", "web"}, "/clones", "/work"
+		return config
+	}
+	changes := map[string]func(config *Config){
+		"repos":    func(c *Config) { c.Repos = []string{"app"} },
+		"reposDir": func(c *Config) { c.ReposDir = "/other-clones" },
+		"workRoot": func(c *Config) { c.WorkRoot = "/other-work" },
+	}
+	if Fingerprint(withRepos()) == Fingerprint(fingerprintConfig()) {
+		t.Error("adding repos did not change the fingerprint")
+	}
+	for name, change := range changes {
+		changed := withRepos()
+		change(&changed)
+		if Fingerprint(changed) == Fingerprint(withRepos()) {
+			t.Errorf("changing %s did not change the fingerprint", name)
+		}
+	}
+}
+
+func TestRepoPathVariableIsTheNameInCapitalsWithDashesAsUnderscores(t *testing.T) {
+	if got := RepoPathVariable("axe-extension"); got != "STATIONS_REPO_PATH_AXE_EXTENSION" {
+		t.Errorf("RepoPathVariable(axe-extension) = %q", got)
+	}
+}
+
+func TestAConfigWithReposIsValid(t *testing.T) {
+	config := Config{Repos: []string{"app", "web-app"}, ReposDir: "/clones", WorkRoot: "/work", Stages: []Stage{
+		{ID: "gate", Kind: KindScript, Column: "Gate", Run: "true", Transitions: []Transition{{When: "outcome == 'succeeded'", To: "help"}}},
+		{ID: "help", Kind: KindHuman, Column: "Help"},
+	}}
+
+	if err := Validate(config); err != nil {
+		t.Errorf("Validate() = %v, want no error", err)
 	}
 }
 

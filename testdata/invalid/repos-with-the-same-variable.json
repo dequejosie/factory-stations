@@ -1,0 +1,10 @@
+{
+  "repos": ["web-app", "web_app"],
+  "reposDir": "/tmp/clones",
+  "workRoot": "/tmp/work",
+  "stages": [
+    { "id": "gate", "name": "Gate", "kind": "script", "column": "Gate", "run": "true",
+      "transitions": [ { "when": "outcome == 'succeeded'", "to": "help" } ] },
+    { "id": "help", "name": "Help", "kind": "human", "column": "Help" }
+  ]
+}

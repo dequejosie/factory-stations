@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Validate reports every problem it finds, one per line, so a person can fix them in one pass.
@@ -21,7 +22,42 @@ func Validate(config Config) error {
 		v.checkStage(stage)
 	}
 	v.checkReachability()
+	v.checkRepos(config)
 	return errors.Join(v.errs...)
+}
+
+func (v *validator) checkRepos(config Config) {
+	if len(config.Repos) == 0 {
+		return
+	}
+	if config.ReposDir == "" {
+		v.addf("repos needs reposDir, the folder that holds the clones")
+	}
+	if config.WorkRoot == "" {
+		v.addf("repos needs workRoot, the folder that holds the ticket folders")
+	}
+	repoByVariable := map[string]string{}
+	for _, repo := range config.Repos {
+		if !isSingleFolderName(repo) {
+			v.addf("repo %q: a repo name must be a single folder name", repo)
+			continue
+		}
+		variable := RepoPathVariable(repo)
+		other, taken := repoByVariable[variable]
+		switch {
+		case taken && other == repo:
+			v.addf("repo %q is listed twice", repo)
+		case taken:
+			v.addf("repos %q and %q both give the variable %s", other, repo, variable)
+		default:
+			repoByVariable[variable] = repo
+		}
+	}
+}
+
+// A repo name is used as a folder inside each ticket folder, so it must not reach outside it.
+func isSingleFolderName(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`)
 }
 
 type validator struct {
