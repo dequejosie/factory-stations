@@ -1,3 +1,5 @@
+// Package config reads and checks a factory's config file. It is the one home for what the config means,
+// such as what each kind of stage needs, so the engine, the validator and the diagram cannot disagree.
 package config
 
 import (

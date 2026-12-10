@@ -1,4 +1,5 @@
-// Package shellrunner runs a stage by running its `run` command in a shell.
+// Package shellrunner runs script and agent stages as shell commands. It owns everything a stage command sees,
+// the STATIONS_* variables and the result and settings files, so the engine never learns them.
 package shellrunner
 
 import (

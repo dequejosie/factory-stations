@@ -26,7 +26,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 9b | budget and hours | not started |
 | 10 | install, release and CI | not started |
 | 11 | port the first use case | not started |
-| 12a-12e | ticket status, a JSON snapshot, a Herdr pane and `stations decide`, see [status.md](status.md) | not started, draft |
+| 12a-12e | ticket status, a JSON snapshot, a Herdr pane and `stations decide`, see [ticket-status-design.md](ticket-status-design.md) | not started, draft |
 
 ## Words used in this project
 
@@ -68,15 +68,15 @@ Where the engine would otherwise need use-case knowledge, it gets an extension p
 
 | Use-case need today | Extension point in the engine |
 |---|---|
-| "Tickets under one parent, assigned to me" | `sources`: a command that prints ticket ids as JSON |
+| "Tickets under one parent, assigned to me" | `sources`: a command that prints ticket ids as JSON (planned, not built) |
 | Thresholds, dependencies between stages, repos | `settings` on a stage: the engine ignores them and passes them to the stage |
-| A check that must run on every dispatch | stage `trigger`: `column` (runs when a ticket is in the stage's column, the default) or `every-dispatch` |
-| Extra board fields | `boardFields` in the config; a stage result may set them |
+| A check that must run on every dispatch | stage `trigger`: `column` (runs when a ticket is in the stage's column, the default) or `every-dispatch` (accepted, not used yet) |
+| Extra board fields | `boardFields` in the config; a stage result may set them (planned, not built) |
 | "Only a person moves a ticket into this column" | `entry: "manual"` on a stage |
 | Cards and buttons only one factory needs | use-case dashboard panels, added later |
 
 Checks that keep the boundary honest:
-- CI fails if the engine repo contains any word on a banned list of use-case names. The list lives in `scripts/banned-words.txt`, which the check skips.
+- (Planned, not built.) CI fails if the engine repo contains any word on a banned list of use-case names. The list lives in `scripts/banned-words.txt`, which the check skips.
 - `examples/` holds only made-up factories. One of them is not about software at all (for example, a 3-stage content factory).
 - The first use-case repo is the engine's test case (slice 10, after the engine works with the made-up examples). The port lives in that repo on its own branch, never in the engine repo.
 - The old dispatcher keeps running real tickets during the port. The new engine first runs in dry-run against the real board and must make the same decisions. It replaces the old dispatcher only after the owner says so.
@@ -91,24 +91,28 @@ factory-stations/
   internal/config/            reads and checks the stage list (slice 1)
   internal/graph/             prints the diagram (slice 2)
   internal/engine/            picks the next stage for a ticket (slice 3)
-  internal/shellrunner/       runs a stage's `run` command and reads its result file
-  internal/board/             the Board interface + an in-memory board for tests (slice 3)
+  internal/shellrunner/       runs script and agent stages as shell commands and reads their result file
+  internal/board/             the Board interface, a board in memory, and a board in a JSON file
   internal/githubboard/       a board kept on a GitHub project (slice 6)
   internal/lockfile/          one dispatch at a time on this computer (slice 6a)
   internal/eventlog/          one JSON line per decision (slice 6b)
   internal/atomicfile/        saves a file so a crash never leaves half of it
   internal/workdir/           makes and removes each ticket's folder (slice 8b)
+  internal/workdir/gittest/   throwaway git repos for tests
+  internal/githubboard/githubtest/  a fake GitHub for tests
   internal/expr/              the `when` condition language
-  testdata/                   example configs, good and bad
-  examples/three-stage.json   the config used to prove the engine is generic
+  testdata/good.json          a valid config; good.mmd is its diagram
+  testdata/invalid/           one bad config per validation error
+  examples/three-stage.json   a made-up factory that proves the engine is generic; three-stage.board.json is its board
 ```
 
 ## The config (v1)
 
 ```json
 {
+  "agentCommand": "claude -p \"$STATIONS_PROMPT\"",
   "stages": [
-    { "id": "draft",  "name": "Draft",  "kind": "agent", "column": "Draft",
+    { "id": "draft",  "name": "Draft",  "kind": "agent", "column": "Draft", "timeout": "30m",
       "skills": ["write-draft"], "transitions": [ { "when": "outcome == 'succeeded'", "to": "review" } ],
       "onError": "needs-attention" },
     { "id": "review", "name": "Review", "kind": "human", "column": "Review",
@@ -352,7 +356,7 @@ Finished when: `go test ./...` passes and the last test above holds with the rea
 
 Principles: 1 (an agent runner is one more `Runner`; the engine does not change), 3 (choosing a runner by stage kind is its own small piece, in `main.go`), 4 (no AI provider is built in; the config names the command).
 
-An `agent` stage runs an AI command with the stage's skills. The config says which command, so any AI tool that can run headless from a shell works, not only Claude Code. It works like a script stage: it runs in an empty temporary folder and writes `stage-result.json` there.
+An `agent` stage runs an AI command with the stage's skills. The config says which command, so any AI tool that can run headless from a shell works, not only Claude Code. It works like a script stage: it runs in an empty temporary folder and writes `stage-result.json` there. (Slice 8b changed this: the result now goes to `$STATIONS_RESULT_FILE`.)
 
 1. A top-level `agentCommand` in `stations.json`: a shell command that reads its prompt from `STATIONS_PROMPT`, for example `claude -p "$STATIONS_PROMPT"`. `validate` requires it when any stage has kind `agent`.
 2. A runner for `agent` stages. It builds a prompt from the ticket id and the stage's skills, puts it in `STATIONS_PROMPT`, runs `agentCommand` in the temporary folder through the same shell runner that script stages use, and reads `stage-result.json`. The `skills` names are only text in the prompt. What a skill is, and where it is found, belongs to the AI tool. The stage's `settings` are written to `stage-settings.json` in that folder, and the file's path is in `STATIONS_SETTINGS_FILE`. The engine never reads `settings`.
@@ -511,7 +515,7 @@ Finished when: the two dry runs agree on the same board for the number of days y
 
 Principles: 1 (a screen can be replaced without touching the engine), 2 (status is worked out in one place), 3 (the engine does not know about screens).
 
-The design is in [status.md](status.md). The engine works out each ticket's status and publishes it as one JSON snapshot. Screens only read the snapshot. Each part ends with something you can run and starts with a failing test.
+The design is in [ticket-status-design.md](ticket-status-design.md). The engine works out each ticket's status and publishes it as one JSON snapshot. Screens only read the snapshot. Each part ends with something you can run and starts with a failing test.
 
 - **12a:** `stations status <config> <board>` prints one line per ticket with its status (`queued`, `running`, `waiting`, `stuck` or `done`) and a reason.
 - **12b:** the stage trail and attempt history. Needs slice 6b.

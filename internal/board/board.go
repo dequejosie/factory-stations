@@ -11,12 +11,12 @@ import (
 )
 
 type Ticket struct {
-	ID      string `json:"id"`
-	Column  string `json:"column"`
+	ID     string `json:"id"`
+	Column string `json:"column"`
+	// Outcome is empty until a person ends a human stage by setting it.
 	Outcome string `json:"outcome,omitempty"`
 }
 
-// Outcome is empty until a person ends a human stage by setting it.
 type Board interface {
 	// Tickets can fail because a real board is listed over the network.
 	Tickets() ([]Ticket, error)

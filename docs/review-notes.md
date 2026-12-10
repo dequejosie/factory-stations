@@ -12,7 +12,7 @@ Issues found while walking through the code for slices 1-5. Crossed-out items ar
 ## Gaps in what we built
 
 - ~~**Config typos are silent.** `Load` ignores unknown JSON keys, so `"transitons"` passes validation. Fix: reject unknown keys.~~ Fixed: `Load` rejects unknown keys. `Lane`, `Trigger` and `Settings` are still accepted and unused.
-- **`onTimeout` does nothing at run time.** `validate` checks it, but the engine never times a command out, and `CommandRunner` has no time limit. This matters more now: a script that hangs blocks the whole `dispatch` pass.
+- ~~**`onTimeout` does nothing at run time.** `validate` checks it, but the engine never times a command out, and `CommandRunner` has no time limit. This matters more now: a script that hangs blocks the whole `dispatch` pass.~~ Fixed in slice 7.
 - ~~**Counts are lost between runs.** `attempts` and `failuresInARow` live in memory, so a new `dispatch` starts from zero. Real dispatch needs to store them.~~ Fixed in slice 5 (history file).
 - ~~**`Board.Move` cannot fail.** A real board (GitHub) can fail, so it needs an error result.~~ Fixed in slice 5.
 - ~~**`dispatch` without `--dry-run` is not built.** It prints usage.~~ Fixed in slice 5.
@@ -26,7 +26,7 @@ Issues found while walking through the code for slices 1-5. Crossed-out items ar
 - **A GitHub move is two changes in one request (set Status, clear Outcome) and GitHub does not make them atomic.** If one fails, the next run reads the real state again.
 - **Draft items are skipped, and a ticket with no Status gets the empty column**, so `dispatch` reports "no stage uses column".
 - **`STATIONS_HOME` sets the data folder** (default `~/.stations`). I added it so tests do not write to the real home folder. Only `cmd/stations` reads it.
-- **`agent` stages always go to `onError`.** `CommandRunner` needs a `run` command, and there is no agent runner yet.
+- ~~**`agent` stages always go to `onError`.** `CommandRunner` needs a `run` command, and there is no agent runner yet.~~ Fixed in slice 8.
 - **A person sets an outcome by editing the board file.** There is no command for it. ~~The GitHub board adapter will make this natural.~~ On a GitHub board, a person types the outcome into the project's `Outcome` field.
 - ~~**A bad transition target gives an empty plan line.** `plannedWait` assumes a validated config.~~ Fixed: the line now says `unknown stage`.
 - **Banned-words check is not built.** The boundary section asks for a CI check on use-case names. No slice includes it.
@@ -45,11 +45,11 @@ Verdict: partly modular and flexible. The engine only sees a `Runner`, a `Board`
 
 Done: one home for each kind (slice 3b), and human decisions reaching the engine (slice 4).
 
-Checked by search: `Trigger`, `Lane` and `Settings` are never read. `boardFields` does not exist in the code. ~~What a kind means is written in four packages (validate, engine, plan, graph).~~ Fixed in slice 3b.
+Checked by search: `Trigger`, `Lane` and `Settings` are never read. (Since slice 8, `Settings` is passed to the stage command.) `boardFields` does not exist in the code. ~~What a kind means is written in four packages (validate, engine, plan, graph).~~ Fixed in slice 3b.
 
 - ~~**Your own `when` variables.** `expr.Env` has three fixed fields. Make it a lookup, then let tickets and results add fields. Needed for "stage chosen by a ticket property".~~ Fixed: `expr` takes a `Schema` and an `Env` map, and `config` owns the variable names. Still open: nothing yet feeds ticket properties into the `Env`.
-- **Richer `Runner` input and `Result`.** ~~`Run(stage, ticketID)` takes loose arguments.~~ Fixed: `Run` takes a `RunRequest`. Still open: it carries no attempt count or `settings`, and `Result` drops any extra keys a script writes.
-- **Pick a runner per kind.** Today one runner serves every kind, and `agent` stages always fail.
+- **Richer `Runner` input and `Result`.** ~~`Run(stage, ticketID)` takes loose arguments.~~ Fixed: `Run` takes a `RunRequest`. ~~Still open: it carries no attempt count or `settings`.~~ Fixed: `RunRequest` has `Attempt`, and the command gets `settings` in `stage-settings.json`. Still open: `Result` drops any extra keys a script writes.
+- ~~**Pick a runner per kind.** Today one runner serves every kind, and `agent` stages always fail.~~ Fixed in slice 8: `routeByKind` in `cmd/stations`.
 - **One lookup for stages.** ~~`stageByID` and `stageInColumn` exist in several packages.~~ They now live only in `engine`. ~~The "targets of a stage" list exists in `validate`, `graph` and `plan`, and `plan` ignores `onTimeout`.~~ Fixed: `Stage.Exits()` in `config` is the one list.
 - **Parallel branches** are blocked because a ticket has one column. Model them later as child tickets, not a new feature.
 - **`Plan` repeats `Dispatch`'s decision logic.** Share one function. ~~`Board.Move` should return an error.~~ Fixed in slice 5.

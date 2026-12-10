@@ -54,7 +54,7 @@ type Decision struct {
 	To       string
 	Outcome  string
 	Reason   string
-	// Matched is the `when` that chose the target. It is empty when a fallback (onError) or nothing did.
+	// Matched is the `when` that chose the target. It is empty when a fallback (onError or onTimeout) or nothing did.
 	Matched string
 }
 
@@ -225,7 +225,7 @@ func decide(stages []config.Stage, ticket board.Ticket, stage config.Stage, resu
 }
 
 // chooseTarget returns the stage to move to, or "" with a reason when the ticket must stay put.
-// matched is the `when` that chose the target. The reason is set instead when the target is the onError stage, so a person can see why.
+// matched is the `when` that chose the target. The reason is set instead when the target is the onError or onTimeout stage, so a person can see why.
 func chooseTarget(stage config.Stage, result Result, runErr error, counts Counts) (target, matched, reason string) {
 	if errors.Is(runErr, ErrTimeout) && stage.OnTimeout != "" {
 		return stage.OnTimeout, "", runErr.Error()

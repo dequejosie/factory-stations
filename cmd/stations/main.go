@@ -1,3 +1,5 @@
+// Command stations checks a factory's config, draws it, and moves tickets on a board.
+// It only reads arguments and connects the packages in internal/, so every rule can be tested alone.
 package main
 
 import (

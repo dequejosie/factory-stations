@@ -1,6 +1,6 @@
 # Showing ticket status
 
-Status: design, not built. Slices 12a-12d at the bottom.
+Status: design, not built. Slices 12a-12e at the bottom.
 
 ## The idea
 
