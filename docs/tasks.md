@@ -33,7 +33,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 Each word has one meaning. If a doc or test needs a second meaning, pick a new word.
 
 - **Engine:** the program in this repo. It moves tickets between stages.
-- **Use case:** a separate repo that holds one factory's stage list, skills and scripts.
+- **Use case:** one factory's stage list, skills and scripts, kept apart from the engine. The first real one lives in `use-cases/` in this repo for now, and moves to its own repo when a teammate first installs the engine.
 - **Factory:** the engine plus one use case's stage list.
 - **Stage:** one step of a factory, with a name, a kind and rules. Say "stage", never "station". "Stations" is only the project's name.
 - **Kind:** what a stage does. `agent` runs an AI with skills. `script` runs a command. `human` waits for a person. `done` means the ticket is finished.
@@ -52,7 +52,7 @@ Each word has one meaning. If a doc or test needs a second meaning, pick a new w
 - **Ticket folder:** a folder for one ticket, with a checkout of each repo on the ticket's own branch. Stage commands run in it when the config has `repos`.
 - **Slice:** one small piece of building this project. It has nothing to do with stages.
 
-## The boundary: engine repo vs use-case repo
+## The boundary: the engine vs a use case
 
 Two repos. A use case depends on the engine, never the other way round.
 
@@ -77,8 +77,9 @@ Where the engine would otherwise need use-case knowledge, it gets an extension p
 
 Checks that keep the boundary honest:
 - (Planned, not built.) CI fails if the engine repo contains any word on a banned list of use-case names. The list lives in `scripts/banned-words.txt`, which the check skips.
+- `use-cases/` holds real factories, one folder each. Each folder is self-contained: its own `stations.json`, skills, scripts and tests. No Go code in the engine imports or names anything in it, and it depends on the engine only through the command and the config. The banned-words check skips `use-cases/`.
 - `examples/` holds only made-up factories. One of them is not about software at all (for example, a 3-stage content factory).
-- The first use-case repo is the engine's test case (slice 10, after the engine works with the made-up examples). The port lives in that repo on its own branch, never in the engine repo.
+- The first use-case repo is the engine's test case (slice 10, after the engine works with the made-up examples). The forms-factory port lives in its own repo on its own branch, never in this one. The a11y bug-fix factory is the exception: it starts in `use-cases/a11y-bug-fix/` because engine gaps found while running it are fixed alongside it. Moving a folder out must need no engine change.
 - The old dispatcher keeps running real tickets during the port. The new engine first runs in dry-run against the real board and must make the same decisions. It replaces the old dispatcher only after the owner says so.
 - Anything the port cannot express in config becomes a change to the engine's extension points, not a special case.
 
