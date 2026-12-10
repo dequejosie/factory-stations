@@ -29,7 +29,10 @@ const (
 
 // Runner runs a stage's `run` command and reads the stage-result.json file the command writes
 // to the path in STATIONS_RESULT_FILE.
-type Runner struct{}
+type Runner struct {
+	// ConfigDir is the folder that holds the config file. Commands get it in STATIONS_CONFIG_DIR, so a factory finds its own scripts.
+	ConfigDir string
+}
 
 // settingsFile is the format of stage-settings.json. The command reads it; the engine never does.
 type settingsFile struct {
@@ -45,12 +48,12 @@ type resultFile struct {
 	Cost    float64  `json:"cost"`
 }
 
-func (Runner) Run(request engine.RunRequest) (engine.Result, error) {
-	return runCommand(request, request.Stage.Run, nil)
+func (r Runner) Run(request engine.RunRequest) (engine.Result, error) {
+	return runCommand(request, request.Stage.Run, r.ConfigDir, nil)
 }
 
 // runCommand is shared with AgentRunner, which differs only in the command and in what it adds to the environment.
-func runCommand(request engine.RunRequest, shellCommand string, extraEnv func(resultPath string) []string) (engine.Result, error) {
+func runCommand(request engine.RunRequest, shellCommand, configDir string, extraEnv func(resultPath string) []string) (engine.Result, error) {
 	stage := request.Stage
 	if shellCommand == "" {
 		return engine.Result{}, fmt.Errorf("stage %q has no run command", stage.ID)
@@ -89,6 +92,7 @@ func runCommand(request engine.RunRequest, shellCommand string, extraEnv func(re
 		"STATIONS_STAGE_ID="+stage.ID,
 		"STATIONS_ATTEMPT_ID="+attemptID,
 		"STATIONS_SETTINGS_FILE="+settingsPath,
+		"STATIONS_CONFIG_DIR="+configDir,
 		resultFileVariable+"="+resultPath)
 	for _, repo := range sortedRepoNames(request.RepoPaths) {
 		command.Env = append(command.Env, config.RepoPathVariable(repo)+"="+request.RepoPaths[repo])

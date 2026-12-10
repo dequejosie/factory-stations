@@ -672,3 +672,29 @@ func (f repoFactory) snapshot(t *testing.T) string {
 	}
 	return out.String()
 }
+
+func TestDispatchTellsStageCommandsWhereTheConfigIs(t *testing.T) {
+	dir := t.TempDir()
+	seenCopy := filepath.Join(dir, "config-dir-seen.txt")
+	configPath := writeFile(t, dir, "factory.json", `{"stages":[
+		{"id":"look","name":"Look","kind":"script","column":"Look",
+		 "run":"printf %s \"$STATIONS_CONFIG_DIR\" > `+seenCopy+`; echo '{\"outcome\":\"succeeded\"}' > \"$STATIONS_RESULT_FILE\"",
+		 "transitions":[{"when":"outcome == 'succeeded'","to":"help"}]},
+		{"id":"help","name":"Help","kind":"human","column":"Help"}]}`)
+	boardPath := writeFile(t, dir, "board.json", `{"tickets":[{"id":"T-1","column":"Look"}]}`)
+
+	code, _, stderr := runCommand("dispatch", configPath, boardPath)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d (stderr: %q)", code, stderr)
+	}
+	seen, err := os.ReadFile(seenCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDir, _ := filepath.EvalSymlinks(dir)
+	gotDir, _ := filepath.EvalSymlinks(string(seen))
+	if gotDir != wantDir {
+		t.Errorf("STATIONS_CONFIG_DIR = %q, want %q", seen, dir)
+	}
+}

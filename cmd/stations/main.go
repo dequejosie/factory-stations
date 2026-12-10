@@ -176,9 +176,14 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		return exitInvalid
 	}
 
+	configDir, err := filepath.Abs(filepath.Dir(configPath))
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
 	runner := routeByKind(map[config.Kind]engine.Runner{
-		config.KindScript: shellrunner.Runner{},
-		config.KindAgent:  shellrunner.AgentRunner{Command: loaded.AgentCommand},
+		config.KindScript: shellrunner.Runner{ConfigDir: configDir},
+		config.KindAgent:  shellrunner.AgentRunner{Command: loaded.AgentCommand, ConfigDir: configDir},
 	})
 	var folders *workdir.Folders
 	if len(loaded.Repos) > 0 {

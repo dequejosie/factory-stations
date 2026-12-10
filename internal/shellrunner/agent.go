@@ -11,11 +11,12 @@ import (
 // AgentRunner runs an agent stage: the configured AI command, with a prompt in STATIONS_PROMPT.
 // It runs like a script stage, so no AI tool is built in.
 type AgentRunner struct {
-	Command string
+	Command   string
+	ConfigDir string
 }
 
 func (r AgentRunner) Run(request engine.RunRequest) (engine.Result, error) {
-	return runCommand(request, r.Command, func(resultPath string) []string {
+	return runCommand(request, r.Command, r.ConfigDir, func(resultPath string) []string {
 		return []string{"STATIONS_PROMPT=" + promptFor(request, resultPath)}
 	})
 }

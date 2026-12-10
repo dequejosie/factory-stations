@@ -239,3 +239,18 @@ func realPath(t *testing.T, path string) string {
 	}
 	return resolved
 }
+
+func TestScriptAndAgentCommandsGetTheConfigFolder(t *testing.T) {
+	command := `printf '{"outcome":"%s"}' "$STATIONS_CONFIG_DIR" > "$STATIONS_RESULT_FILE"`
+	agentStage := config.Stage{ID: "think", Kind: config.KindAgent}
+
+	script, scriptErr := Runner{ConfigDir: "/factories/one"}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1"})
+	agent, agentErr := AgentRunner{Command: command, ConfigDir: "/factories/one"}.Run(engine.RunRequest{Stage: agentStage, TicketID: "T-1"})
+
+	if scriptErr != nil || agentErr != nil {
+		t.Fatal(scriptErr, agentErr)
+	}
+	if script.Outcome != "/factories/one" || agent.Outcome != "/factories/one" {
+		t.Errorf("script saw %q, agent saw %q, want /factories/one for both", script.Outcome, agent.Outcome)
+	}
+}

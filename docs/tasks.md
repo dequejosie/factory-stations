@@ -140,6 +140,7 @@ Top-level properties, all optional:
 What every stage command (script or agent) gets:
 - `STATIONS_TICKET_ID`, `STATIONS_STAGE_ID` and `STATIONS_ATTEMPT_ID`.
 - `STATIONS_RESULT_FILE`: the path to write `stage-result.json` to. It is never inside a repo.
+- `STATIONS_CONFIG_DIR`: the folder that holds the config file, so a factory's commands can find its own scripts and skills.
 - `STATIONS_SETTINGS_FILE`: the path of `stage-settings.json`, which holds the attempt id and the stage's `settings`.
 - `STATIONS_REPO_PATH_<NAME>`: with `repos`, the checkout of each repo. `<NAME>` is the repo name in capitals, with `-` turned into `_`.
 - An `agent` stage also gets `STATIONS_PROMPT`.
