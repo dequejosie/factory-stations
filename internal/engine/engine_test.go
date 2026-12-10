@@ -660,3 +660,75 @@ func TestDispatchTellsTheRunnerWhichAttemptItIs(t *testing.T) {
 		t.Errorf("attempts = %v, want [1 2 3]", attempts)
 	}
 }
+
+type cleanerRecorder struct {
+	cleaned []string
+	err     error
+}
+
+func (c *cleanerRecorder) CleanUp(ticketID string) error {
+	c.cleaned = append(c.cleaned, ticketID)
+	return c.err
+}
+
+func TestDispatchCleansUpATicketFoundInADoneStage(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Review"}, {ID: "T-2", Column: "Done"}})
+	cleaner := &cleanerRecorder{}
+	e := New(testStages(), b, neverRuns(t))
+	e.CleanUpWith(cleaner)
+
+	decisions := mustDispatch(t, e)
+
+	if !slices.Equal(cleaner.cleaned, []string{"T-2"}) {
+		t.Errorf("cleaned up %v, want only T-2", cleaner.cleaned)
+	}
+	if len(decisions) != 0 {
+		t.Errorf("decisions = %+v, want none for a cleanup that worked", decisions)
+	}
+}
+
+func TestDispatchCleansUpATicketItMovesToDone(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Review", Outcome: "approved"}})
+	cleaner := &cleanerRecorder{}
+	e := New(testStages(), b, neverRuns(t))
+	e.CleanUpWith(cleaner)
+
+	mustDispatch(t, e)
+
+	if !slices.Equal(cleaner.cleaned, []string{"T-1"}) {
+		t.Errorf("cleaned up %v, want T-1 right after it moved to done", cleaner.cleaned)
+	}
+}
+
+func TestAFailedCleanupIsReportedTheTicketStaysInDoneAndTheNextDispatchTriesAgain(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Done"}})
+	cleaner := &cleanerRecorder{err: errors.New("repo \"app\": kept it\nrepo \"web\": kept it too")}
+	e := New(testStages(), b, neverRuns(t))
+	e.CleanUpWith(cleaner)
+
+	decisions := mustDispatch(t, e)
+
+	if len(decisions) != 1 || decisions[0].To != "" || decisions[0].From != "done" ||
+		!strings.Contains(decisions[0].Reason, `repo "app": kept it; repo "web": kept it too`) {
+		t.Fatalf("decisions = %+v, want one that stays in done and gives the cleanup error on one line", decisions)
+	}
+	if got := columnOf(t, b, "T-1"); got != "Done" {
+		t.Errorf("T-1 is in %q, want Done", got)
+	}
+	cleaner.err = nil
+	if decisions := mustDispatch(t, e); len(decisions) != 0 || len(cleaner.cleaned) != 2 {
+		t.Errorf("second dispatch: decisions = %+v, cleaned %v, want a second try and no decision", decisions, cleaner.cleaned)
+	}
+}
+
+func TestAFailedCleanupAfterAMoveToDoneIsAddedToTheMovesReason(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Review", Outcome: "approved"}})
+	e := New(testStages(), b, neverRuns(t))
+	e.CleanUpWith(&cleanerRecorder{err: errors.New("kept branch")})
+
+	decisions := mustDispatch(t, e)
+
+	if len(decisions) != 1 || decisions[0].To != "done" || !strings.Contains(decisions[0].Reason, "kept branch") {
+		t.Errorf("decisions = %+v, want the move to done with the cleanup error as its reason", decisions)
+	}
+}

@@ -5,6 +5,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dequejosie/factory-stations/internal/board"
@@ -89,6 +90,7 @@ type Engine struct {
 	board   board.Board
 	runner  Runner
 	history History
+	cleaner Cleaner
 }
 
 func New(stages []config.Stage, b board.Board, runner Runner) *Engine {
@@ -98,6 +100,17 @@ func New(stages []config.Stage, b board.Board, runner Runner) *Engine {
 // History returns a copy of the counts, so they can be saved and given to a later engine with Restore.
 func (e *Engine) History() History {
 	return e.history.clone()
+}
+
+// Cleaner removes what was set up outside the board for a finished ticket. It is called on every
+// dispatch for every finished ticket until it succeeds, so it must be cheap when nothing is left.
+type Cleaner interface {
+	CleanUp(ticketID string) error
+}
+
+// CleanUpWith makes Dispatch clean up each ticket in a finishing stage. Without it nothing is cleaned up.
+func (e *Engine) CleanUpWith(cleaner Cleaner) {
+	e.cleaner = cleaner
 }
 
 func (e *Engine) Restore(history History) {
@@ -119,14 +132,42 @@ func (e *Engine) Dispatch() ([]Decision, error) {
 		}
 		switch role, _ := stage.Role(); role {
 		case config.RunsByItself:
-			decisions = append(decisions, e.runStage(ticket, stage))
+			decisions = append(decisions, e.cleanUpIfMovedToFinish(e.runStage(ticket, stage)))
 		case config.WaitsForPerson:
 			if ticket.Outcome != "" {
-				decisions = append(decisions, e.resumeAfterPerson(ticket, stage))
+				decisions = append(decisions, e.cleanUpIfMovedToFinish(e.resumeAfterPerson(ticket, stage)))
+			}
+		case config.Finishes:
+			if err := e.cleanUp(ticket.ID); err != nil {
+				decisions = append(decisions, Decision{TicketID: ticket.ID, From: stage.ID, Reason: cleanupFailure(err)})
 			}
 		}
 	}
 	return decisions, nil
+}
+
+// A failed cleanup never moves the ticket back: its work is finished, only the cleanup is stuck.
+func (e *Engine) cleanUpIfMovedToFinish(decision Decision) Decision {
+	target, found := stageByID(e.stages, decision.To)
+	if role, _ := target.Role(); !found || role != config.Finishes {
+		return decision
+	}
+	if err := e.cleanUp(decision.TicketID); err != nil {
+		decision.Reason = strings.TrimPrefix(decision.Reason+"; "+cleanupFailure(err), "; ")
+	}
+	return decision
+}
+
+func (e *Engine) cleanUp(ticketID string) error {
+	if e.cleaner == nil {
+		return nil
+	}
+	return e.cleaner.CleanUp(ticketID)
+}
+
+// A decision is printed and logged as one line.
+func cleanupFailure(err error) string {
+	return "could not clean up: " + strings.ReplaceAll(err.Error(), "\n", "; ")
 }
 
 func (e *Engine) runStage(ticket board.Ticket, stage config.Stage) Decision {
