@@ -21,7 +21,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 6c | an attempt limit the engine applies | done |
 | 7 | a time limit for stage commands | done |
 | 8 | the agent stage | done, and checked by hand |
-| 8b | a working folder per ticket | built, hand check pending |
+| 8b | a working folder per ticket | done, and checked by hand with Claude Code |
 | 9a | lanes | not started |
 | 9b | budget and hours | not started |
 | 10 | install, release and CI | not started |
@@ -380,7 +380,7 @@ Decided:
 - Hand testing uses Claude Code only for now. It passed: a ticket moved through an `agent` stage. The result's `cost` reaches the engine but nothing stores it yet, so slice 9b must record it. A second headless tool is not tried yet, so do not claim provider-neutral until one is.
 - A CI machine needs the chosen AI tool installed and signed in. Slice 10 must cover that.
 
-## Slice 8b - a working folder per ticket  (Claude writes, you review)  [built, hand check pending]
+## Slice 8b - a working folder per ticket  (Claude writes, you review)  [done, checked by hand with Claude Code]
 
 Principles: 1 (the runners get a folder from a small piece and do not know how it was made), 2 (the rule that turns a ticket id into a safe name is written once), 3 (making and removing a ticket's folder is its own piece, not part of the engine or the runners), 4 (one `repos` list for the whole flow; merge order, per-stage repos and a `defaultBranch` field are left for later).
 
@@ -430,7 +430,10 @@ Decided while building (each can change later):
 - The new branch does not track `origin/HEAD`, so a plain `git push` cannot push to the main branch.
 - Cleanup does nothing when the ticket folder is gone, because the folder is removed last. A branch left behind after someone deletes the folder by hand stays. If the ticket comes back, its next stage fails with an error naming that branch.
 - The empty folder a command runs in (without `repos`) is now really empty: `stage-settings.json` moved to its own folder.
-- Checked by hand with the real binary and two script stages: the folder and branches were there while the ticket waited at a `human` stage, and gone after `done`. A branch with unpushed commits was kept and reported, and removed on the next run after a push. `--dry-run` made nothing. The check with an `agent` stage is still to do.
+- Checked by hand with the real binary and two script stages: the folder and branches were there while the ticket waited at a `human` stage, and gone after `done`. A branch with unpushed commits was kept and reported, and removed on the next run after a push. `--dry-run` made nothing. 
+- Checked by hand with a real `agent` stage (Claude Code, two repos): it edited and committed in each repo, a `script` stage saw both edits, and the folder and branches were gone after `done` once the branches were pushed. Two things came out of it:
+  - The agent prompt now holds the result file's path itself. It first held only `$STATIONS_RESULT_FILE`, and an agent that may not run shell commands could not read it, so no result was written.
+  - A headless Claude Code needs `--permission-mode acceptEdits` with `--allowedTools 'Bash(git:*)'` to commit. `--permission-mode dontAsk` refused the shell commands. Cleanup removes the worktree but keeps an unpushed branch, so a real flow needs a stage that pushes before `done`.
 
 ## Slice 9a - lanes  (Claude writes, you review)  [not started, draft]
 

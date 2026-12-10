@@ -15,11 +15,13 @@ type AgentRunner struct {
 }
 
 func (r AgentRunner) Run(request engine.RunRequest) (engine.Result, error) {
-	return runCommand(request, r.Command, []string{"STATIONS_PROMPT=" + promptFor(request)})
+	return runCommand(request, r.Command, func(resultPath string) []string {
+		return []string{"STATIONS_PROMPT=" + promptFor(request, resultPath)}
+	})
 }
 
 // The skill names are only text: what a skill is, and where it is found, belongs to the AI tool.
-func promptFor(request engine.RunRequest) string {
+func promptFor(request engine.RunRequest, resultPath string) string {
 	var prompt strings.Builder
 	fmt.Fprintf(&prompt, "Work on ticket %s at stage %s. Use these skills: %s.\n",
 		request.TicketID, request.Stage.ID, strings.Join(request.Stage.Skills, ", "))
@@ -29,8 +31,8 @@ func promptFor(request engine.RunRequest) string {
 			fmt.Fprintf(&prompt, "- %s: %s (also in $%s)\n", repo, request.RepoPaths[repo], config.RepoPathVariable(repo))
 		}
 	}
-	fmt.Fprintf(&prompt, "When you finish, write %s to the path in $%s: JSON with an \"outcome\" (such as \"%s\" or \"%s\"), "+
+	fmt.Fprintf(&prompt, "When you finish, write %s to %s (also in $%s): JSON with an \"outcome\" (such as \"%s\" or \"%s\"), "+
 		"a short \"reason\", a list of \"links\", and your \"cost\" in dollars.",
-		resultFileName, resultFileVariable, config.OutcomeSucceeded, config.OutcomeFailed)
+		resultFileName, resultPath, resultFileVariable, config.OutcomeSucceeded, config.OutcomeFailed)
 	return prompt.String()
 }

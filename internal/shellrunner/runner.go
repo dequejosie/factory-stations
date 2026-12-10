@@ -49,7 +49,7 @@ func (Runner) Run(request engine.RunRequest) (engine.Result, error) {
 }
 
 // runCommand is shared with AgentRunner, which differs only in the command and in what it adds to the environment.
-func runCommand(request engine.RunRequest, shellCommand string, extraEnv []string) (engine.Result, error) {
+func runCommand(request engine.RunRequest, shellCommand string, extraEnv func(resultPath string) []string) (engine.Result, error) {
 	stage := request.Stage
 	if shellCommand == "" {
 		return engine.Result{}, fmt.Errorf("stage %q has no run command", stage.ID)
@@ -92,7 +92,9 @@ func runCommand(request engine.RunRequest, shellCommand string, extraEnv []strin
 	for _, repo := range sortedRepoNames(request.RepoPaths) {
 		command.Env = append(command.Env, config.RepoPathVariable(repo)+"="+request.RepoPaths[repo])
 	}
-	command.Env = append(command.Env, extraEnv...)
+	if extraEnv != nil {
+		command.Env = append(command.Env, extraEnv(resultPath)...)
+	}
 	// Killing only the shell would leave the commands it started running, so the command gets its own process group and the whole group is killed.
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }

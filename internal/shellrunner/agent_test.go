@@ -85,7 +85,7 @@ func TestAgentRunnerNamesACommandThatIsNotFound(t *testing.T) {
 }
 
 func TestPromptNamesEveryFieldOfTheResultFile(t *testing.T) {
-	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"})
+	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"}, "/files/stage-result.json")
 
 	resultType := reflect.TypeOf(resultFile{})
 	for i := range resultType.NumField() {
@@ -97,7 +97,7 @@ func TestPromptNamesEveryFieldOfTheResultFile(t *testing.T) {
 }
 
 func TestPromptNamesTheReservedOutcomes(t *testing.T) {
-	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"})
+	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"}, "/files/stage-result.json")
 
 	for _, outcome := range []string{config.OutcomeSucceeded, config.OutcomeFailed} {
 		if !strings.Contains(prompt, outcome) {
@@ -108,11 +108,29 @@ func TestPromptNamesTheReservedOutcomes(t *testing.T) {
 
 func TestPromptListsTheRepoPaths(t *testing.T) {
 	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1",
-		RepoPaths: map[string]string{"my-web-app": "/work/T-1/my-web-app"}})
+		RepoPaths: map[string]string{"my-web-app": "/work/T-1/my-web-app"}}, "/files/stage-result.json")
 
 	for _, want := range []string{"my-web-app", "/work/T-1/my-web-app", "STATIONS_REPO_PATH_MY_WEB_APP"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt %q does not mention %q", prompt, want)
 		}
+	}
+}
+
+func TestAgentPromptHoldsTheResultFilePathItself(t *testing.T) {
+	folder := t.TempDir()
+	promptCopy := filepath.Join(folder, "prompt.txt")
+	pathCopy := filepath.Join(folder, "result-path.txt")
+	command := `printf %s "$STATIONS_PROMPT" > ` + promptCopy + `; printf %s "$STATIONS_RESULT_FILE" > ` + pathCopy +
+		`; echo '{"outcome":"succeeded"}' > "$STATIONS_RESULT_FILE"`
+
+	if _, err := (AgentRunner{Command: command}).Run(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	prompt, _ := os.ReadFile(promptCopy)
+	resultPath, _ := os.ReadFile(pathCopy)
+	if len(resultPath) == 0 || !strings.Contains(string(prompt), string(resultPath)) {
+		t.Errorf("prompt %q does not hold the result file path %q, so an agent with no shell cannot find it", prompt, resultPath)
 	}
 }
