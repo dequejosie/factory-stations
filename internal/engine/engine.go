@@ -29,6 +29,11 @@ type RunRequest struct {
 	Attempt int
 	// Timeout is how long the Runner may take. Zero means no limit.
 	Timeout time.Duration
+	// WorkDir is the folder the stage command runs in. Empty means a new empty folder.
+	// The engine never fills it or RepoPaths, so it stays free of how a folder is made.
+	WorkDir string
+	// RepoPaths maps a repo name to its checkout inside WorkDir.
+	RepoPaths map[string]string
 }
 
 type Runner interface {

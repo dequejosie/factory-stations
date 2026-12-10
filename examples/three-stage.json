@@ -1,7 +1,7 @@
 {
   "stages": [
     { "id": "write", "name": "Write", "kind": "script", "column": "Write",
-      "run": "echo '{\"outcome\":\"succeeded\",\"reason\":\"draft written\"}' > stage-result.json",
+      "run": "echo '{\"outcome\":\"succeeded\",\"reason\":\"draft written\"}' > \"$STATIONS_RESULT_FILE\"",
       "transitions": [
         { "when": "outcome == 'succeeded'", "to": "review" },
         { "when": "outcome == 'failed' && failuresInARow >= 3", "to": "needs-attention" },

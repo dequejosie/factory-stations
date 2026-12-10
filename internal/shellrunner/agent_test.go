@@ -17,7 +17,7 @@ func agentStage(skills ...string) config.Stage {
 
 func TestAgentRunnerGivesTheCommandAPromptNamingTheTicketAndEverySkill(t *testing.T) {
 	promptCopy := filepath.Join(t.TempDir(), "prompt.txt")
-	command := `printf %s "$STATIONS_PROMPT" > ` + promptCopy + `; echo '{"outcome":"succeeded"}' > stage-result.json`
+	command := `printf %s "$STATIONS_PROMPT" > ` + promptCopy + `; echo '{"outcome":"succeeded"}' > "$STATIONS_RESULT_FILE"`
 
 	_, err := AgentRunner{Command: command}.Run(engine.RunRequest{Stage: agentStage("write-draft", "check-links"), TicketID: "T-9"})
 
@@ -28,7 +28,7 @@ func TestAgentRunnerGivesTheCommandAPromptNamingTheTicketAndEverySkill(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"T-9", "write-draft", "check-links", "stage-result.json"} {
+	for _, want := range []string{"T-9", "write-draft", "check-links", "STATIONS_RESULT_FILE"} {
 		if !strings.Contains(string(prompt), want) {
 			t.Errorf("prompt %q does not mention %q", prompt, want)
 		}
@@ -36,17 +36,17 @@ func TestAgentRunnerGivesTheCommandAPromptNamingTheTicketAndEverySkill(t *testin
 }
 
 func TestAgentRunnerRunsTheCommandInAnEmptyFolder(t *testing.T) {
-	command := `test "$(ls -A)" = "stage-settings.json" && echo '{"outcome":"succeeded"}' > stage-result.json`
+	command := `test -z "$(ls -A)" && echo '{"outcome":"succeeded"}' > "$STATIONS_RESULT_FILE"`
 
 	result, err := AgentRunner{Command: command}.Run(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"})
 
 	if err != nil || result.Outcome != "succeeded" {
-		t.Errorf("Run() = %+v, %v, want succeeded from a folder holding only stage-settings.json", result, err)
+		t.Errorf("Run() = %+v, %v, want succeeded from an empty folder", result, err)
 	}
 }
 
 func TestAgentRunnerReadsTheResultFileIncludingTheCost(t *testing.T) {
-	command := `echo '{"outcome":"succeeded","reason":"done","cost":0.42}' > stage-result.json`
+	command := `echo '{"outcome":"succeeded","reason":"done","cost":0.42}' > "$STATIONS_RESULT_FILE"`
 
 	result, err := AgentRunner{Command: command}.Run(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1"})
 
@@ -102,6 +102,17 @@ func TestPromptNamesTheReservedOutcomes(t *testing.T) {
 	for _, outcome := range []string{config.OutcomeSucceeded, config.OutcomeFailed} {
 		if !strings.Contains(prompt, outcome) {
 			t.Errorf("prompt does not mention the outcome %q", outcome)
+		}
+	}
+}
+
+func TestPromptListsTheRepoPaths(t *testing.T) {
+	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1",
+		RepoPaths: map[string]string{"axe-extension": "/work/T-1/axe-extension"}})
+
+	for _, want := range []string{"axe-extension", "/work/T-1/axe-extension", "STATIONS_REPO_PATH_AXE_EXTENSION"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt %q does not mention %q", prompt, want)
 		}
 	}
 }

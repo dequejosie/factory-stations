@@ -20,7 +20,7 @@ func scriptStage(command string) config.Stage {
 }
 
 func TestRunnerReadsTheStageResultFile(t *testing.T) {
-	command := `echo '{"outcome":"succeeded","reason":"all good","links":["https://example.com/1"],"cost":1.5}' > stage-result.json`
+	command := `echo '{"outcome":"succeeded","reason":"all good","links":["https://example.com/1"],"cost":1.5}' > "$STATIONS_RESULT_FILE"`
 
 	result, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1"})
 
@@ -34,7 +34,7 @@ func TestRunnerReadsTheStageResultFile(t *testing.T) {
 }
 
 func TestRunnerPassesTheTicketAndStageToTheCommand(t *testing.T) {
-	command := `printf '{"outcome":"%s-%s"}' "$STATIONS_TICKET_ID" "$STATIONS_STAGE_ID" > stage-result.json`
+	command := `printf '{"outcome":"%s-%s"}' "$STATIONS_TICKET_ID" "$STATIONS_STAGE_ID" > "$STATIONS_RESULT_FILE"`
 
 	result, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-7"})
 
@@ -63,7 +63,7 @@ func TestRunnerFailsWhenNoResultIsWritten(t *testing.T) {
 }
 
 func TestRunnerFailsWhenTheResultHasNoOutcome(t *testing.T) {
-	_, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(`echo '{"reason":"hm"}' > stage-result.json`), TicketID: "T-1"})
+	_, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(`echo '{"reason":"hm"}' > "$STATIONS_RESULT_FILE"`), TicketID: "T-1"})
 
 	if err == nil || !strings.Contains(err.Error(), "outcome") {
 		t.Errorf("err = %v, want an error about the missing outcome", err)
@@ -92,7 +92,7 @@ func TestRunnerStopsACommandThatRunsPastItsTimeout(t *testing.T) {
 }
 
 func TestRunnerLetsACommandThatFinishesInTimeWork(t *testing.T) {
-	command := `echo '{"outcome":"succeeded"}' > stage-result.json`
+	command := `echo '{"outcome":"succeeded"}' > "$STATIONS_RESULT_FILE"`
 
 	result, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1", Timeout: 10 * time.Second})
 
@@ -138,7 +138,7 @@ func processEnds(pid int) bool {
 }
 
 func TestRunnerGivesTheCommandAnAttemptIdThatChangesWithTheAttempt(t *testing.T) {
-	command := `printf '{"outcome":"%s"}' "$STATIONS_ATTEMPT_ID" > stage-result.json`
+	command := `printf '{"outcome":"%s"}' "$STATIONS_ATTEMPT_ID" > "$STATIONS_RESULT_FILE"`
 
 	first, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1", Attempt: 1})
 	if err != nil {
@@ -156,7 +156,7 @@ func TestRunnerGivesTheCommandAnAttemptIdThatChangesWithTheAttempt(t *testing.T)
 
 func TestRunnerWritesTheStageSettingsAndAttemptIdToAFileTheCommandCanFind(t *testing.T) {
 	copyPath := filepath.Join(t.TempDir(), "settings-copy.json")
-	stage := scriptStage(`cp "$STATIONS_SETTINGS_FILE" ` + copyPath + `; echo '{"outcome":"succeeded"}' > stage-result.json`)
+	stage := scriptStage(`cp "$STATIONS_SETTINGS_FILE" ` + copyPath + `; echo '{"outcome":"succeeded"}' > "$STATIONS_RESULT_FILE"`)
 	stage.Settings = map[string]json.RawMessage{"threshold": json.RawMessage(`3`)}
 
 	if _, err := (Runner{}).Run(engine.RunRequest{Stage: stage, TicketID: "T-1", Attempt: 2}); err != nil {
@@ -177,4 +177,65 @@ func TestRunnerWritesTheStageSettingsAndAttemptIdToAFileTheCommandCanFind(t *tes
 	if got.AttemptID != "T-1/write/2" || string(got.Settings["threshold"]) != "3" {
 		t.Errorf("settings file = %s, want attemptId T-1/write/2 and threshold 3", data)
 	}
+}
+
+func TestRunnerRunsTheCommandInTheGivenWorkDir(t *testing.T) {
+	workDir := t.TempDir()
+	command := `pwd -P > where; echo '{"outcome":"succeeded"}' > "$STATIONS_RESULT_FILE"`
+
+	if _, err := (Runner{}).Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1", WorkDir: workDir}); err != nil {
+		t.Fatal(err)
+	}
+
+	where, err := os.ReadFile(filepath.Join(workDir, "where"))
+	if err != nil {
+		t.Fatalf("the command did not run in the work folder: %v", err)
+	}
+	if want := realPath(t, workDir); strings.TrimSpace(string(where)) != want {
+		t.Errorf("ran in %q, want %q", where, want)
+	}
+}
+
+func TestRunnerKeepsTheResultAndSettingsFilesOutOfTheWorkDir(t *testing.T) {
+	workDir := t.TempDir()
+	paths := filepath.Join(t.TempDir(), "paths")
+	command := `printf '%s\n%s\n' "$STATIONS_RESULT_FILE" "$STATIONS_SETTINGS_FILE" > ` + paths + `; echo '{"outcome":"from-the-variable"}' > "$STATIONS_RESULT_FILE"`
+
+	result, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1", WorkDir: workDir})
+
+	if err != nil || result.Outcome != "from-the-variable" {
+		t.Fatalf("Run() = %+v, %v, want the result read from STATIONS_RESULT_FILE", result, err)
+	}
+	data, err := os.ReadFile(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range strings.Fields(string(data)) {
+		if strings.HasPrefix(path, workDir) || strings.HasPrefix(path, realPath(t, workDir)) {
+			t.Errorf("%s is inside the work folder %s", path, workDir)
+		}
+	}
+	if entries, _ := os.ReadDir(workDir); len(entries) != 0 {
+		t.Errorf("the work folder holds %v, want nothing", entries)
+	}
+}
+
+func TestRunnerGivesTheCommandThePathOfEachRepo(t *testing.T) {
+	command := `printf '{"outcome":"succeeded","reason":"%s %s"}' "$STATIONS_REPO_PATH_APP" "$STATIONS_REPO_PATH_AXE_EXTENSION" > "$STATIONS_RESULT_FILE"`
+
+	result, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1",
+		RepoPaths: map[string]string{"app": "/work/T-1/app", "axe-extension": "/work/T-1/axe-extension"}})
+
+	if err != nil || result.Reason != "/work/T-1/app /work/T-1/axe-extension" {
+		t.Errorf("Run() = %+v, %v, want both repo paths", result, err)
+	}
+}
+
+func realPath(t *testing.T, path string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
 }

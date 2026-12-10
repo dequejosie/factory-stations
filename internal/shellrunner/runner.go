@@ -6,24 +6,28 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
+	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
 )
 
 const (
-	resultFileName   = "stage-result.json"
-	settingsFileName = "stage-settings.json"
-	pipeCloseWait    = time.Second
-	maxOutputInError = 2000
+	resultFileName     = "stage-result.json"
+	resultFileVariable = "STATIONS_RESULT_FILE"
+	settingsFileName   = "stage-settings.json"
+	pipeCloseWait      = time.Second
+	maxOutputInError   = 2000
 )
 
-// Runner runs a stage's `run` command in an empty temporary folder
-// and reads the stage-result.json file the command writes there.
+// Runner runs a stage's `run` command and reads the stage-result.json file the command writes
+// to the path in STATIONS_RESULT_FILE.
 type Runner struct{}
 
 // settingsFile is the format of stage-settings.json. The command reads it; the engine never does.
@@ -50,11 +54,20 @@ func runCommand(request engine.RunRequest, shellCommand string, extraEnv []strin
 	if shellCommand == "" {
 		return engine.Result{}, fmt.Errorf("stage %q has no run command", stage.ID)
 	}
-	workDir, err := os.MkdirTemp("", "stations-run-")
+	// The result and settings files get a folder of their own, so they never land in a repo checkout.
+	filesDir, err := os.MkdirTemp("", "stations-files-")
 	if err != nil {
 		return engine.Result{}, err
 	}
-	defer os.RemoveAll(workDir)
+	defer os.RemoveAll(filesDir)
+	workDir := request.WorkDir
+	if workDir == "" {
+		workDir, err = os.MkdirTemp("", "stations-run-")
+		if err != nil {
+			return engine.Result{}, err
+		}
+		defer os.RemoveAll(workDir)
+	}
 
 	ctx := context.Background()
 	if request.Timeout > 0 {
@@ -65,7 +78,8 @@ func runCommand(request engine.RunRequest, shellCommand string, extraEnv []strin
 	command := exec.CommandContext(ctx, "sh", "-c", shellCommand)
 	command.Dir = workDir
 	attemptID := fmt.Sprintf("%s/%s/%d", request.TicketID, stage.ID, request.Attempt)
-	settingsPath := filepath.Join(workDir, settingsFileName)
+	settingsPath := filepath.Join(filesDir, settingsFileName)
+	resultPath := filepath.Join(filesDir, resultFileName)
 	if err := writeSettings(settingsPath, settingsFile{AttemptID: attemptID, Settings: stage.Settings}); err != nil {
 		return engine.Result{}, err
 	}
@@ -73,7 +87,11 @@ func runCommand(request engine.RunRequest, shellCommand string, extraEnv []strin
 		"STATIONS_TICKET_ID="+request.TicketID,
 		"STATIONS_STAGE_ID="+stage.ID,
 		"STATIONS_ATTEMPT_ID="+attemptID,
-		"STATIONS_SETTINGS_FILE="+settingsPath)
+		"STATIONS_SETTINGS_FILE="+settingsPath,
+		resultFileVariable+"="+resultPath)
+	for _, repo := range sortedRepoNames(request.RepoPaths) {
+		command.Env = append(command.Env, config.RepoPathVariable(repo)+"="+request.RepoPaths[repo])
+	}
 	command.Env = append(command.Env, extraEnv...)
 	// Killing only the shell would leave the commands it started running, so the command gets its own process group and the whole group is killed.
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -87,7 +105,11 @@ func runCommand(request engine.RunRequest, shellCommand string, extraEnv []strin
 	if err != nil {
 		return engine.Result{}, fmt.Errorf("command failed: %w: %s", err, endOf(output))
 	}
-	return readResult(filepath.Join(workDir, resultFileName))
+	return readResult(resultPath)
+}
+
+func sortedRepoNames(repoPaths map[string]string) []string {
+	return slices.Sorted(maps.Keys(repoPaths))
 }
 
 // endOf keeps the last bytes of a command's output, where its reason for failing usually is.
@@ -109,7 +131,7 @@ func writeSettings(path string, settings settingsFile) error {
 func readResult(path string) (engine.Result, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return engine.Result{}, fmt.Errorf("command wrote no %s", resultFileName)
+		return engine.Result{}, fmt.Errorf("command wrote no %s to $%s", resultFileName, resultFileVariable)
 	}
 	var result resultFile
 	if err := json.Unmarshal(data, &result); err != nil {

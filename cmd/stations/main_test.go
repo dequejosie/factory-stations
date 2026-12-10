@@ -191,7 +191,7 @@ func TestDispatchUsesTheCountsSavedByTheRunBefore(t *testing.T) {
 	dir := t.TempDir()
 	configPath := writeFile(t, dir, "factory.json", `{"stages":[
 		{"id":"flaky","name":"Flaky","kind":"script","column":"Flaky",
-		 "run":"echo '{\"outcome\":\"failed\"}' > stage-result.json",
+		 "run":"echo '{\"outcome\":\"failed\"}' > \"$STATIONS_RESULT_FILE\"",
 		 "transitions":[
 		   {"when":"outcome == 'failed' && failuresInARow >= 3","to":"help"},
 		   {"when":"outcome == 'failed'","to":"flaky"}],
@@ -449,7 +449,7 @@ func TestDryRunWritesNoEventLog(t *testing.T) {
 func TestDispatchStopsAStageThatAlwaysLoopsAfterTheAttemptLimit(t *testing.T) {
 	dir := t.TempDir()
 	configPath := writeFile(t, dir, "factory.json", `{"stages":[
-		{"id":"loop","name":"Loop","kind":"script","column":"Loop","run":"echo '{\"outcome\":\"succeeded\"}' > stage-result.json",
+		{"id":"loop","name":"Loop","kind":"script","column":"Loop","run":"echo '{\"outcome\":\"succeeded\"}' > \"$STATIONS_RESULT_FILE\"",
 		 "maxAttempts":2,"transitions":[{"when":"outcome == 'succeeded'","to":"loop"}],"onError":"help"},
 		{"id":"help","name":"Help","kind":"human","column":"Help"}]}`)
 	boardPath := writeFile(t, dir, "board.json", `{"tickets":[{"id":"T-1","column":"Loop"}]}`)
@@ -522,7 +522,7 @@ func TestRouterReturnsAnErrorForAKindWithNoRunner(t *testing.T) {
 func TestDispatchMovesATicketThroughAnAgentStageRunByTheConfiguredCommand(t *testing.T) {
 	dir := t.TempDir()
 	configPath := writeFile(t, dir, "factory.json", `{
-	  "agentCommand": "echo '{\"outcome\":\"succeeded\",\"cost\":0.25}' > stage-result.json",
+	  "agentCommand": "echo '{\"outcome\":\"succeeded\",\"cost\":0.25}' > \"$STATIONS_RESULT_FILE\"",
 	  "stages": [
 	    { "id": "think", "name": "Think", "kind": "agent", "column": "Think", "skills": ["small-skill"], "timeout": "1m",
 	      "transitions": [ { "when": "outcome == 'succeeded'", "to": "review" } ], "onError": "review" },

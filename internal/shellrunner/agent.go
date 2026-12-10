@@ -20,9 +20,17 @@ func (r AgentRunner) Run(request engine.RunRequest) (engine.Result, error) {
 
 // The skill names are only text: what a skill is, and where it is found, belongs to the AI tool.
 func promptFor(request engine.RunRequest) string {
-	return fmt.Sprintf(
-		"Work on ticket %s at stage %s. Use these skills: %s.\n"+
-			"When you finish, write %s in the current folder: JSON with an \"outcome\" (such as \"%s\" or \"%s\"), "+
-			"a short \"reason\", a list of \"links\", and your \"cost\" in dollars.",
-		request.TicketID, request.Stage.ID, strings.Join(request.Stage.Skills, ", "), resultFileName, config.OutcomeSucceeded, config.OutcomeFailed)
+	var prompt strings.Builder
+	fmt.Fprintf(&prompt, "Work on ticket %s at stage %s. Use these skills: %s.\n",
+		request.TicketID, request.Stage.ID, strings.Join(request.Stage.Skills, ", "))
+	if len(request.RepoPaths) > 0 {
+		prompt.WriteString("The repos are checked out on this ticket's branch here:\n")
+		for _, repo := range sortedRepoNames(request.RepoPaths) {
+			fmt.Fprintf(&prompt, "- %s: %s (also in $%s)\n", repo, request.RepoPaths[repo], config.RepoPathVariable(repo))
+		}
+	}
+	fmt.Fprintf(&prompt, "When you finish, write %s to the path in $%s: JSON with an \"outcome\" (such as \"%s\" or \"%s\"), "+
+		"a short \"reason\", a list of \"links\", and your \"cost\" in dollars.",
+		resultFileName, resultFileVariable, config.OutcomeSucceeded, config.OutcomeFailed)
+	return prompt.String()
 }
