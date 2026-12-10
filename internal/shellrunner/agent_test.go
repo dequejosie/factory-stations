@@ -108,9 +108,9 @@ func TestPromptNamesTheReservedOutcomes(t *testing.T) {
 
 func TestPromptListsTheRepoPaths(t *testing.T) {
 	prompt := promptFor(engine.RunRequest{Stage: agentStage("a"), TicketID: "T-1",
-		RepoPaths: map[string]string{"axe-extension": "/work/T-1/axe-extension"}})
+		RepoPaths: map[string]string{"my-web-app": "/work/T-1/my-web-app"}})
 
-	for _, want := range []string{"axe-extension", "/work/T-1/axe-extension", "STATIONS_REPO_PATH_AXE_EXTENSION"} {
+	for _, want := range []string{"my-web-app", "/work/T-1/my-web-app", "STATIONS_REPO_PATH_MY_WEB_APP"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt %q does not mention %q", prompt, want)
 		}

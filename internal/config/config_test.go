@@ -221,8 +221,8 @@ func TestFingerprintChangesWhenTheRepoFieldsChange(t *testing.T) {
 }
 
 func TestRepoPathVariableIsTheNameInCapitalsWithDashesAsUnderscores(t *testing.T) {
-	if got := RepoPathVariable("axe-extension"); got != "STATIONS_REPO_PATH_AXE_EXTENSION" {
-		t.Errorf("RepoPathVariable(axe-extension) = %q", got)
+	if got := RepoPathVariable("my-web-app"); got != "STATIONS_REPO_PATH_MY_WEB_APP" {
+		t.Errorf("RepoPathVariable(my-web-app) = %q", got)
 	}
 }
 

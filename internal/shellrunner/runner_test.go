@@ -221,12 +221,12 @@ func TestRunnerKeepsTheResultAndSettingsFilesOutOfTheWorkDir(t *testing.T) {
 }
 
 func TestRunnerGivesTheCommandThePathOfEachRepo(t *testing.T) {
-	command := `printf '{"outcome":"succeeded","reason":"%s %s"}' "$STATIONS_REPO_PATH_APP" "$STATIONS_REPO_PATH_AXE_EXTENSION" > "$STATIONS_RESULT_FILE"`
+	command := `printf '{"outcome":"succeeded","reason":"%s %s"}' "$STATIONS_REPO_PATH_APP" "$STATIONS_REPO_PATH_MY_WEB_APP" > "$STATIONS_RESULT_FILE"`
 
 	result, err := Runner{}.Run(engine.RunRequest{Stage: scriptStage(command), TicketID: "T-1",
-		RepoPaths: map[string]string{"app": "/work/T-1/app", "axe-extension": "/work/T-1/axe-extension"}})
+		RepoPaths: map[string]string{"app": "/work/T-1/app", "my-web-app": "/work/T-1/my-web-app"}})
 
-	if err != nil || result.Reason != "/work/T-1/app /work/T-1/axe-extension" {
+	if err != nil || result.Reason != "/work/T-1/app /work/T-1/my-web-app" {
 		t.Errorf("Run() = %+v, %v, want both repo paths", result, err)
 	}
 }
