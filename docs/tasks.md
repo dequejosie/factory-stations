@@ -27,7 +27,13 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 9b | budget and hours | not started |
 | 10 | install, release and CI | not started |
 | 11 | port the first use case | not started |
-| 12a-12e | ticket status, a JSON snapshot, a Herdr pane and `stations decide`, see [ticket-status-design.md](ticket-status-design.md) | not started, draft |
+| 12a | `stations status` | not started |
+| 12c | `stations status --json` | not started |
+| 12f | the orchestrator skill: repeat `dispatch` and report | not started |
+| 12e | `stations decide` | not started |
+| 12b | stage trail and attempt history | not started |
+| 12g | helper sessions for tickets that need a person | not started |
+| 12d | the Herdr pane | not started, draft |
 
 ## Words used in this project
 
@@ -54,6 +60,15 @@ Each word has one meaning. If a doc or test needs a second meaning, pick a new w
 - **Event log:** a file with one line per decision, saying which rule matched.
 - **Ticket folder:** a folder for one ticket, with a checkout of each repo on the ticket's own branch. Stage commands run in it when the config has `repos`.
 - **Slice:** one small piece of building this project. It has nothing to do with stages.
+- **Ticket status:** the engine's one-word answer to "what happens to this ticket next": `queued`, `running`, `waiting`, `stuck` or `done`. It is not the board's Status field, which holds the column.
+- **Factory state:** `busy` while a dispatch holds the lock, else `idle`.
+- **Status snapshot:** one JSON document, printed by `stations status --json`, with the factory state and every ticket's status.
+- **Action:** an outcome a person may set now for a waiting ticket. The snapshot lists them.
+- **Trail:** every stage of one ticket in config order, with what happened in each.
+- **Adapter:** a program outside the engine that reads the status snapshot and shows it or acts on it. It runs engine commands and imports no engine code.
+- **Orchestrator:** one Claude Code session that runs the `run-factory` skill. It repeats `dispatch`, reports what changed and opens helper sessions. It is an adapter.
+- **Helper session:** a new Claude Code session for one ticket that needs a person. It explains the ticket and, once the person agrees, runs `stations decide`.
+- **Launcher:** the command that opens a helper session in a terminal. A person picks it; the repo names none.
 
 ## The boundary: the engine vs a use case
 
@@ -109,6 +124,11 @@ factory-stations/
   testdata/good.json          a valid config; good.mmd is its diagram
   testdata/invalid/           one bad config per validation error
   examples/three-stage.json   a made-up factory that proves the engine is generic; three-stage.board.json is its board
+
+Planned (slice 12):
+  internal/snapshot/          turns the engine's status into the JSON snapshot; knows no rules (12c)
+  adapters/claude-code/run-factory/  the orchestrator skill, watch.sh and open-helper.sh (12f, 12g)
+  adapters/herdr/             the Herdr pane (12d)
 ```
 
 ## The config (v1)
@@ -582,23 +602,127 @@ Principles: the boundary section. The port lives in the use-case repo, on its ow
 
 Finished when: the two dry runs agree on the same board for the number of days you choose. The new engine replaces the old dispatcher only after you say so.
 
-## Slice 12 - ticket status, a JSON snapshot and `stations decide`  (Claude writes, you review)  [not started, draft]
+## Slice 12 - ticket status, a JSON snapshot, `stations decide` and two adapters  (Claude writes, you review)  [not started]
 
-Principles: 1 (a screen can be replaced without touching the engine), 2 (status is worked out in one place), 3 (the engine does not know about screens).
+Principles: 1 (a screen or a session can be replaced without touching the engine), 2 (ticket status is worked out in one place), 3 (the engine does not know about screens, sessions or AI tools), 4 (each part can be dropped without a rewrite).
 
-The design is in [ticket-status-design.md](ticket-status-design.md). The engine works out each ticket's status and publishes it as one JSON snapshot. Screens only read the snapshot. Each part ends with something you can run and starts with a failing test.
+The design is in [ticket-status-design.md](ticket-status-design.md). Read "Where the engine stops" there first. The engine gets two commands, `status` and `decide`. Everything that repeats, reports or opens a session is an adapter in `adapters/`.
 
-- **12a:** `stations status <config> <board>` prints one line per ticket with its status (`queued`, `running`, `waiting`, `stuck` or `done`) and a reason.
-- **12b:** the stage trail and attempt history. Needs slice 6b.
-- **12c:** `stations status --json` with `version: 1`. A test pins the field names.
-- **12d:** a Herdr pane that calls `--json`. It lives outside `internal/`.
-- **12e:** `stations decide`, and `actions` in the snapshot, so the pane gets buttons.
+Built in this order. Each part ends with something you can run and starts with a failing test.
 
-Finished when: `go test ./...` passes and the Herdr pane shows a ticket's status, trail and history.
+### 12a - `stations status <config> <board>`
+
+1. One exported function in `internal/engine` gives each owned ticket's status and reason. It uses the stage lookup and factory filter that `Dispatch` and `Plan` share, the attempt-limit check, and the `decide` function they share, on the saved counts. It never repeats a rule.
+2. `lockfile` gets a read-only function that says whether a live process holds the lock. It is built from the code `Acquire` already uses.
+3. The command reads the board, the history file and the lock. It takes no lock and writes nothing.
+4. Tests, each written first:
+   - `queued`: an agent stage under its limit; a human stage with an outcome a transition matches; a limit reached on a stage with `onError`.
+   - `waiting`: a human stage with no outcome.
+   - `stuck`: a human stage whose outcome matches nothing and has no `onError`; a limit reached with no `onError`; an unknown stage name; no stage in a column two stages share. Each reason names the cause.
+   - `done`: a ticket whose Stage field names a `done` stage, even in a working column.
+   - With `factory` set, another factory's tickets are not listed.
+   - The lock function: true for a live owner, false for no file and for a dead owner. It never removes the file.
+   - The command works while another dispatch holds the lock, and the board and state files are unchanged afterwards.
+
+Finished when: `go test ./...` passes and `stations status` on a copy of `examples/three-stage.json` prints one line per ticket.
+
+### 12c - `stations status --json`
+
+1. A new package, `internal/snapshot`, turns the engine's answer into JSON with `version: 1`. It knows the format and no rules. It imports `engine`; `engine` does not import it.
+2. Each ticket has `id`, `stage`, `column`, `status`, `reason`, and `folder`. The factory part has `state` (`busy` or `idle`) and `configChanged`.
+3. `workdir` gets `PathOf(ticketID)`, and `Prepare` and `CleanUp` use it, so the path rule has one home. `cmd` builds the folders with the existing `ticketFolders` and passes each path to `snapshot`. `folder` is set only when the config has `repos`, the folder exists, and no other ticket gives the same name.
+4. Tests, each written first:
+   - A golden file pins the field names, so a rename fails.
+   - `folder` is missing without `repos`, before the first stage made the folder, and for two tickets that give the same name. Otherwise it equals the path `Prepare` made.
+   - `Prepare` and `CleanUp` still pass their tests after they use `PathOf`.
+   - `configChanged` is true after a config edit, as in the dry run.
+
+Finished when: `go test ./...` passes and `stations status --json` on the example parses with `jq`.
+
+### 12f - the orchestrator skill, first version
+
+Lives in `adapters/claude-code/run-factory/`: `SKILL.md`, `watch.sh` and shell tests. A symlink from `~/.claude/skills/run-factory` makes it a skill. It holds no use-case words.
+
+1. Engine part: `dispatch` gets its own exit codes: 3 when another dispatch holds the lock, and 4 when the config changed. Today both are 1, like every other error, so a script cannot tell them apart. The codes are named once in `cmd`. This changes what slices 6a and 6b chose, and their tests change with it.
+2. `/run-factory <config> <board> [--every <duration>]` starts `watch.sh`. The default is `--every 5m`, because each round reads the whole board twice and a GitHub board is read over the network.
+3. `watch.sh` repeats one round:
+   - It starts `stations dispatch`. While it runs, it checks `status --json` every minute, so a long stage does not hide the factory.
+   - Exit 3: it says the round was skipped and goes on. Exit 4: it says the config changed and stops. The session asks the person before it adds `--accept-config`. Exit 1, for example a board that cannot be read: it prints the error and goes on.
+   - After the dispatch it reads `status --json` again. It prints the dispatch lines and the snapshot as one line, only when the snapshot changed. `generatedAt` is left out of the comparison.
+4. The session wakes on each line `watch.sh` prints. Check before building that Claude Code's Monitor tool does this. If it does not, `watch.sh` exits after a change and the session starts it again.
+5. The report is short: tickets by stage, what moved since the last report, what is `waiting` or `stuck`, and the dispatch lines as printed. The session never works out a ticket status itself.
+6. Tests, each written first. The Go tests cover the exit codes. The shell tests put a fake `stations` first on the PATH:
+   - `dispatch` exits 3 with the lock held and 4 with a changed config, and 1 for other errors.
+   - A changed snapshot prints one line. The same snapshot twice prints nothing, also when only `generatedAt` differs.
+   - Exit 3 skips the round and the loop goes on. Exit 4 stops the loop with a message. Exit 1 prints the error and the loop goes on.
+
+Finished when: the tests pass. Then by hand, on a copy of the example: `/run-factory` reports each change, a person sets an outcome in the board file, and the ticket reaches `done`.
+
+### 12e - `stations decide [--wait <duration>] [--by <name>] <config> <board> <ticket> <outcome>`
+
+1. `Board` gets `SetOutcome(ticketID, outcome) error`. The memory board's existing `SetOutcome` gets the error return. The file board saves at once. The GitHub board sets the Outcome field as text or as a single-select option, whichever the project has. It keeps the field's type when it reads the project.
+2. `decide` refuses, exits 1 and changes nothing when the ticket is not in a human stage, belongs to another factory, or no transition matches the outcome. It checks the match with the engine's shared `decide` function on a copy of the counts.
+3. `decide` takes the lock. When the lock is held it exits 3 at once. With `--wait` it tries again every few seconds until the time is up. `lockfile` gets the waiting function.
+4. The event log gets a line with the ticket, the stage, the outcome and `by`.
+5. `expr` gets a function that lists the words compared as `outcome == '<word>'` in a condition. Each `waiting` ticket in the snapshot lists them as `actions`.
+6. Tests, each written first:
+   - Each refusal above exits 1 and changes nothing.
+   - A held lock exits 3. With `--wait`, a lock released in time lets `decide` go on, and one that is not gives 3 after the wait.
+   - On the memory board, the file board and a fake GitHub client with a text Outcome field and with a single-select one, the outcome is set, and the next dispatch follows the matching transition.
+   - A single-select Outcome field with no option for the outcome is an error that names it.
+   - The event log line holds `by`.
+   - `expr` lists `approved` and `retry` from `outcome == 'approved' || outcome == 'retry'`, and nothing from `outcome != 'x'` or `failuresInARow >= 3`.
+   - `actions` lists a waiting ticket's outcomes, and is empty for other ticket statuses.
+
+Finished when: `go test ./...` passes. Then by hand: with `/run-factory` running on a copy of the example, `stations decide` moves a waiting ticket on the next round.
+
+### 12b - stage trail and attempt history
+
+1. A runner wrapper in `cmd`, like `inTicketFolder`, appends a `started` line to the event log before a stage runs and a `finished` line after. The engine does not change. With these, `status` shows `running`.
+2. A decision keeps the `reason` the stage wrote in its result. The event log stores it. A ticket's status reason adds the last one, so a ticket sent to a human stage says why.
+3. `eventlog` gets a function that reads the log back.
+4. The snapshot gets `trail` and `history` for each ticket, as in the design doc. The trail's `round` and `maxAttempts` come from the counts and the attempt limit.
+5. Tests, each written first:
+   - A stage run writes `started` and then `finished`. A run that times out or fails still writes `finished`.
+   - During a run, `status` shows the ticket as `running`. A `started` line with no lock held, left by a crash, does not.
+   - The stage result's reason reaches the event log and the status reason.
+   - The trail shows `passed`, `failed`, `escalated`, `timed-out`, `skipped`, `waiting` and `pending` for a made-up history.
+   - The history is newest first and holds `by` for a person's decision.
+   - The golden file grows by the new fields, and `version` stays 1.
+
+Finished when: `go test ./...` passes and the snapshot shows a ticket as `running` while its stage runs.
+
+### 12g - helper sessions
+
+1. `adapters/claude-code/run-factory/open-helper.sh <config> <board> <ticket>` reads the ticket's entry from `status --json` and builds the helper prompt: the ticket's whole JSON entry, with its trail and history, the config path, its `actions` and the exact `decide --wait` command. The helper runs `decide` in the background, because a dispatch may hold the lock for a long time.
+2. It opens the session in the ticket's `folder`, or in the config's folder when there is none, through the launcher in `RUN_FACTORY_LAUNCHER`. With no launcher it prints a `claude` command to paste.
+3. It keeps a small file of the ticket and stage pairs it opened a helper for, and opens none twice. A ticket that later needs a person in another stage gets a new helper.
+4. The orchestrator calls it for each ticket that is `waiting` or `stuck`.
+5. The helper explains what the ticket needs and runs `decide` only after the person agrees. For a `stuck` ticket it explains and suggests a fix, and decides nothing.
+6. Tests, each written first, with a fake launcher and a fake `stations`:
+   - The prompt holds the ticket id, its reason, its history, its actions and the `decide` command.
+   - The launcher gets the folder, a session name with the ticket id, and the prompt. Without a folder it gets the config's folder.
+   - With no launcher, the command is printed.
+   - A second call for the same ticket and stage opens nothing, also after a restart. The same ticket in another stage opens a new one.
+
+Finished when: the tests pass. Then by hand: a ticket that reaches a human stage opens one helper session, and the outcome it sets moves the ticket on the next round.
+
+### 12d - the Herdr pane
+
+Lives in `adapters/herdr/`. It is the screen: it shows tickets, trails and history, and has buttons. It uses only `stations status --json`, `stations decide` and `open-helper.sh`. It never runs `dispatch`; the orchestrator does that.
+
+1. A button per action runs `stations decide --wait`.
+2. A button on a `waiting` or `stuck` ticket calls `open-helper.sh`.
+3. Tests, each written first, with a fake `stations`:
+   - The pane draws each ticket's status, reason, trail and history from a saved snapshot.
+   - An action button runs `decide` with the ticket and the outcome.
+   - The helper button calls `open-helper.sh` with the ticket.
+
+Finished when: the tests pass, and the pane shows a ticket's status, trail and history, and its buttons work on a copy of the example.
 
 ## Later (not planned as slices)
 
 - Accept a project name as well as a number in `github:<owner>/<project>`, with an error when it matches zero or several projects.
 - Keep saved counts, spend, the config hash, the event log and the lock on the board, so a CI run needs no local disk.
 - Parallel branches as child tickets, because a ticket has one column today.
-- The stage `trigger` field (`every-dispatch`), `boardFields`, and a command to set a person's outcome.
+- The stage `trigger` field (`every-dispatch`) and `boardFields`.
