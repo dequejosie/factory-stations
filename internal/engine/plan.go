@@ -28,20 +28,21 @@ func (d DryRun) String() string {
 
 // Plan describes what a dispatch would do. It takes no Runner and no Board, so it cannot run or move anything.
 // The real outcome is only known after a stage runs, so each possible move is listed.
-func Plan(stages []config.Stage, tickets []board.Ticket, history History) DryRun {
-	plan := make(DryRun, 0, len(tickets))
-	for _, ticket := range tickets {
+func Plan(stages []config.Stage, scope Scope, tickets []board.Ticket, history History) DryRun {
+	placed := scope.place(stages, tickets)
+	plan := make(DryRun, 0, len(placed))
+	for _, ticket := range placed {
 		plan = append(plan, planTicket(stages, ticket, history))
 	}
 	return plan
 }
 
-func planTicket(stages []config.Stage, ticket board.Ticket, history History) PlannedTicket {
-	stage, found := stageInColumn(stages, ticket.Column)
-	if !found {
+func planTicket(stages []config.Stage, placed placedTicket, history History) PlannedTicket {
+	ticket, stage := placed.Ticket, placed.stage
+	if placed.noStage != "" {
 		return PlannedTicket{
 			Heading: fmt.Sprintf("%s in %q", ticket.ID, ticket.Column),
-			Details: []string{"no stage uses this column"},
+			Details: []string{placed.noStage},
 		}
 	}
 	planned := PlannedTicket{Heading: fmt.Sprintf("%s in %q (stage %s, %s)", ticket.ID, ticket.Column, stage.ID, stage.Kind)}

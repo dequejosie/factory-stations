@@ -119,7 +119,7 @@ func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, githu
 	if saved.ConfigChanged(config.Fingerprint(loaded)) {
 		fmt.Fprintln(stdout, configChangedNote+"; a real dispatch would refuse without --accept-config")
 	}
-	fmt.Fprint(stdout, engine.Plan(stages, tickets, saved.Counts))
+	fmt.Fprint(stdout, engine.Plan(stages, scopeOf(loaded), tickets, saved.Counts))
 	return exitOK
 }
 
@@ -194,6 +194,7 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		runner = inTicketFolder(folders, runner)
 	}
 	e := engine.New(stages, openedBoard, runner)
+	e.WorkIn(scopeOf(loaded))
 	if folders != nil {
 		e.CleanUpWith(folders)
 	}
@@ -214,11 +215,15 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	if err := eventlog.Append(eventsPathFor(source.statePath), time.Now(), stages, decisions); err != nil {
+	if err := eventlog.Append(eventsPathFor(source.statePath), time.Now(), decisions); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
 	return exitOK
+}
+
+func scopeOf(loaded config.Config) engine.Scope {
+	return engine.Scope{Factory: loaded.Factory, IntakeColumn: loaded.IntakeColumn}
 }
 
 // routeByKind picks the runner for a stage by its kind. A kind with no runner is an error, which the engine sends to onError.

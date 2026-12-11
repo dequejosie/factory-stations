@@ -90,7 +90,7 @@ func TestDispatchRunsTheStageCommandAndMovesTheTicketOnSuccess(t *testing.T) {
 	if got := columnOf(t, b, "T-1"); got != "Review" {
 		t.Errorf("T-1 is in %q, want Review", got)
 	}
-	want := Decision{TicketID: "T-1", From: "draft", To: "review", Outcome: "succeeded", Matched: "outcome == 'succeeded'"}
+	want := Decision{TicketID: "T-1", From: "draft", To: "review", Column: "Review", Outcome: "succeeded", Matched: "outcome == 'succeeded'"}
 	if len(decisions) != 1 || decisions[0] != want {
 		t.Errorf("decisions = %+v, want [%+v]", decisions, want)
 	}
@@ -283,7 +283,7 @@ func TestDispatchFollowsAPersonsOutcomeOnAHumanStage(t *testing.T) {
 	if got.Column != "Done" || got.Outcome != "" {
 		t.Errorf("T-1 = %+v, want it in Done with the outcome cleared", got)
 	}
-	want := Decision{TicketID: "T-1", From: "review", To: "done", Outcome: "approved", Matched: "outcome == 'approved'"}
+	want := Decision{TicketID: "T-1", From: "review", To: "done", Column: "Done", Outcome: "approved", Matched: "outcome == 'approved'"}
 	if len(decisions) != 1 || decisions[0] != want {
 		t.Errorf("decisions = %+v, want [%+v]", decisions, want)
 	}
@@ -388,7 +388,7 @@ func TestDispatchReportsAFailedMoveAndCarriesOn(t *testing.T) {
 
 	decisions := mustDispatch(t, New(testStages(), b, reporting("succeeded")))
 
-	if decisions[0].To != "" || decisions[0].TargetColumn(testStages()) != "" || !strings.Contains(decisions[0].Reason, "disk is full") {
+	if decisions[0].To != "" || decisions[0].Column != "" || !strings.Contains(decisions[0].Reason, "disk is full") {
 		t.Errorf("T-1 decision = %+v, want no move, no target column and the board's error as the reason", decisions[0])
 	}
 	if got := columnOf(t, b, "T-2"); got != "Review" {
@@ -443,6 +443,10 @@ func TestDecisionReadsAsOneLine(t *testing.T) {
 			`T-1: stays in draft (outcome "odd"): no onError`},
 		{"no stage for the column", Decision{TicketID: "T-1", Reason: `no stage uses column "Mystery"`},
 			`T-1: stays: no stage uses column "Mystery"`},
+		{"moved within a shared column", Decision{TicketID: "T-1", From: "fix", To: "check", Column: "Working", Outcome: "succeeded"},
+			`T-1: fix -> check (outcome "succeeded") in column "Working"`},
+		{"moved with a reason, naming the column", Decision{TicketID: "T-1", From: "fix", To: "help", Column: "Working", Reason: "exit status 1"},
+			`T-1: fix -> help in column "Working": exit status 1`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -481,7 +485,7 @@ func TestDecisionNamesTheConditionThatMatchedAndTheTargetColumn(t *testing.T) {
 
 	decisions := mustDispatch(t, New(testStages(), b, reporting("succeeded")))
 
-	if decisions[0].Matched != "outcome == 'succeeded'" || decisions[0].TargetColumn(testStages()) != "Review" {
+	if decisions[0].Matched != "outcome == 'succeeded'" || decisions[0].Column != "Review" {
 		t.Errorf("decision = %+v, want matched condition and column Review", decisions[0])
 	}
 }
@@ -491,7 +495,7 @@ func TestDecisionToOnErrorHasNoMatchedConditionButAReason(t *testing.T) {
 
 	decisions := mustDispatch(t, New(testStages(), b, reporting("surprise")))
 
-	if decisions[0].Matched != "" || decisions[0].Reason == "" || decisions[0].TargetColumn(testStages()) != "Needs attention" {
+	if decisions[0].Matched != "" || decisions[0].Reason == "" || decisions[0].Column != "Needs attention" {
 		t.Errorf("decision = %+v, want a reason, no matched condition, column Needs attention", decisions[0])
 	}
 }

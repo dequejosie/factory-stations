@@ -8,11 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dequejosie/factory-stations/internal/config"
 	"github.com/dequejosie/factory-stations/internal/engine"
 )
-
-var stages = []config.Stage{{ID: "draft", Column: "Draft"}, {ID: "review", Column: "Review"}}
 
 func readEvents(t *testing.T, path string) []map[string]any {
 	t.Helper()
@@ -37,11 +34,11 @@ func TestAppendWritesOneJSONLinePerDecision(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "board.events.jsonl")
 	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	decisions := []engine.Decision{
-		{TicketID: "T-1", From: "draft", To: "review", Outcome: "succeeded", Matched: "outcome == 'succeeded'"},
+		{TicketID: "T-1", From: "draft", To: "review", Column: "Review", Outcome: "succeeded", Matched: "outcome == 'succeeded'"},
 		{TicketID: "T-2", From: "draft", Outcome: "failed", Reason: "no transition matches"},
 	}
 
-	if err := Append(path, at, stages, decisions); err != nil {
+	if err := Append(path, at, decisions); err != nil {
 		t.Fatal(err)
 	}
 	events := readEvents(t, path)
@@ -50,12 +47,13 @@ func TestAppendWritesOneJSONLinePerDecision(t *testing.T) {
 		t.Fatalf("got %d lines, want 2", len(events))
 	}
 	first := events[0]
-	if first["ticket"] != "T-1" || first["stage"] != "draft" || first["outcome"] != "succeeded" ||
+	if first["ticket"] != "T-1" || first["stage"] != "draft" || first["to"] != "review" || first["outcome"] != "succeeded" ||
 		first["matched"] != "outcome == 'succeeded'" || first["column"] != "Review" || first["time"] != "2026-12-09T10:00:00Z" {
 		t.Errorf("first event = %v", first)
 	}
-	if _, hasColumn := events[1]["column"]; events[1]["reason"] != "no transition matches" || hasColumn {
-		t.Errorf("second event = %v, want the reason and no column, because the ticket did not move", events[1])
+	_, hasTarget := events[1]["to"]
+	if _, hasColumn := events[1]["column"]; events[1]["reason"] != "no transition matches" || hasColumn || hasTarget {
+		t.Errorf("second event = %v, want the reason and no target stage or column, because the ticket did not move", events[1])
 	}
 }
 
@@ -63,10 +61,10 @@ func TestAppendKeepsEarlierLines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "board.events.jsonl")
 	decision := []engine.Decision{{TicketID: "T-1", From: "draft"}}
 
-	if err := Append(path, time.Now(), stages, decision); err != nil {
+	if err := Append(path, time.Now(), decision); err != nil {
 		t.Fatal(err)
 	}
-	if err := Append(path, time.Now(), stages, decision); err != nil {
+	if err := Append(path, time.Now(), decision); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,7 +76,7 @@ func TestAppendKeepsEarlierLines(t *testing.T) {
 func TestAppendOfNoDecisionsCreatesNoFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "board.events.jsonl")
 
-	if err := Append(path, time.Now(), stages, nil); err != nil {
+	if err := Append(path, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 

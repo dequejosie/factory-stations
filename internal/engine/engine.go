@@ -52,19 +52,12 @@ type Decision struct {
 	TicketID string
 	From     string
 	To       string
-	Outcome  string
-	Reason   string
+	// Column is To's column. Stages may share a column, so To alone does not tell a person where the ticket is.
+	Column  string
+	Outcome string
+	Reason  string
 	// Matched is the `when` that chose the target. It is empty when a fallback (onError or onTimeout) or nothing did.
 	Matched string
-}
-
-// TargetColumn is the column of To, or "" when the ticket was not moved.
-func (d Decision) TargetColumn(stages []config.Stage) string {
-	if d.To == "" {
-		return ""
-	}
-	target, _ := stageByID(stages, d.To)
-	return target.Column
 }
 
 func (d Decision) String() string {
@@ -79,6 +72,9 @@ func (d Decision) String() string {
 	if d.Outcome != "" {
 		line += fmt.Sprintf(" (outcome %q)", d.Outcome)
 	}
+	if d.Column != "" {
+		line += fmt.Sprintf(" in column %q", d.Column)
+	}
 	if d.Reason != "" {
 		line += ": " + d.Reason
 	}
@@ -91,6 +87,7 @@ type Engine struct {
 	runner  Runner
 	history History
 	cleaner Cleaner
+	scope   Scope
 }
 
 func New(stages []config.Stage, b board.Board, runner Runner) *Engine {
@@ -113,6 +110,11 @@ func (e *Engine) CleanUpWith(cleaner Cleaner) {
 	e.cleaner = cleaner
 }
 
+// WorkIn limits Dispatch to this factory's tickets and sets where new tickets enter. Without it Dispatch takes every ticket.
+func (e *Engine) WorkIn(scope Scope) {
+	e.scope = scope
+}
+
 func (e *Engine) Restore(history History) {
 	e.history = history.clone()
 }
@@ -124,10 +126,10 @@ func (e *Engine) Dispatch() ([]Decision, error) {
 		return nil, fmt.Errorf("could not list tickets: %w", err)
 	}
 	var decisions []Decision
-	for _, ticket := range tickets {
-		stage, found := stageInColumn(e.stages, ticket.Column)
-		if !found {
-			decisions = append(decisions, Decision{TicketID: ticket.ID, Reason: fmt.Sprintf("no stage uses column %q", ticket.Column)})
+	for _, placed := range e.scope.place(e.stages, tickets) {
+		ticket, stage := placed.Ticket, placed.stage
+		if placed.noStage != "" {
+			decisions = append(decisions, Decision{TicketID: ticket.ID, Reason: placed.noStage})
 			continue
 		}
 		switch role, _ := stage.Role(); role {
@@ -202,7 +204,7 @@ func (e *Engine) route(ticket board.Ticket, stage config.Stage, result Result, r
 	}
 	targetStage, _ := stageByID(e.stages, decision.To)
 	if err := e.board.Move(ticket.ID, targetStage.Name, targetStage.Column); err != nil {
-		decision.To = ""
+		decision.To, decision.Column = "", ""
 		decision.Reason = fmt.Sprintf("could not move to %q: %v", targetStage.Column, err)
 	}
 	return decision
@@ -220,7 +222,7 @@ func decide(stages []config.Stage, ticket board.Ticket, stage config.Stage, resu
 		decision.Reason = fmt.Sprintf("unknown stage %q", target)
 		return decision
 	}
-	decision.To = targetStage.ID
+	decision.To, decision.Column = targetStage.ID, targetStage.Column
 	return decision
 }
 
@@ -256,9 +258,19 @@ func onErrorTarget(stage config.Stage, reason string) (target, why string) {
 	return stage.OnError, reason
 }
 
-func stageInColumn(stages []config.Stage, column string) (config.Stage, bool) {
+func stagesInColumn(stages []config.Stage, column string) []config.Stage {
+	var inColumn []config.Stage
 	for _, stage := range stages {
 		if stage.Column == column {
+			inColumn = append(inColumn, stage)
+		}
+	}
+	return inColumn
+}
+
+func stageNamed(stages []config.Stage, name string) (config.Stage, bool) {
+	for _, stage := range stages {
+		if stage.Name == name {
 			return stage, true
 		}
 	}

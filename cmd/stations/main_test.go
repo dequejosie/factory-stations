@@ -92,7 +92,7 @@ func TestDispatchDryRunPrintsDecisionsForTheExampleFactory(t *testing.T) {
 		"  on error -> needs-attention\n",
 		"post-2 in \"Review\" (stage review, human)\n  waits for a person\n",
 		"post-3 in \"Published\" (stage published, done)\n  finished\n",
-		"post-5 in \"Review\" (stage review, human)\n  post-5: review -> write (outcome \"changes-requested\")\n",
+		"post-5 in \"Review\" (stage review, human)\n  post-5: review -> write (outcome \"changes-requested\") in column \"Write\"\n",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout is missing %q:\n%s", want, stdout)
@@ -696,5 +696,68 @@ func TestDispatchTellsStageCommandsWhereTheConfigIs(t *testing.T) {
 	gotDir, _ := filepath.EvalSymlinks(string(seen))
 	if gotDir != wantDir {
 		t.Errorf("STATIONS_CONFIG_DIR = %q, want %q", seen, dir)
+	}
+}
+
+// copyOfExampleFactoryOnASharedBoard gives the example a factory name, and puts its human Review stage in the Write column.
+func copyOfExampleFactoryOnASharedBoard(t *testing.T, boardJSON string) (configPath, boardPath string) {
+	t.Helper()
+	example, err := os.ReadFile("../../examples/three-stage.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := strings.Replace(string(example), `"column": "Review"`, `"column": "Write"`, 1)
+	shared = strings.Replace(shared, "{", `{ "factory": "blog",`, 1)
+	dir := t.TempDir()
+	return writeFile(t, dir, "factory.json", shared), writeFile(t, dir, "board.json", boardJSON)
+}
+
+const ticketsOfTwoFactoriesAndNone = `{"tickets":[
+	{"id":"post-1","column":"Write","factory":"blog"},
+	{"id":"post-2","column":"Write","factory":"podcast"},
+	{"id":"post-3","column":"Write"},
+	{"id":"post-4","column":"Write","stage":"Review","factory":"blog","outcome":"approved"}]}`
+
+func TestDispatchWithAFactoryRunsOnlyTheTicketsThatCarryIt(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactoryOnASharedBoard(t, ticketsOfTwoFactoriesAndNone)
+
+	stdout := mustDispatchOK(t, configPath, boardPath)
+
+	for _, want := range []string{
+		`post-1: write -> review (outcome "succeeded") in column "Write"`,
+		`post-4: review -> published (outcome "approved") in column "Published"`,
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout is missing %q:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "post-2") || strings.Contains(stdout, "post-3") {
+		t.Errorf("stdout names a ticket that is not the blog factory's:\n%s", stdout)
+	}
+	tickets, err := board.LoadTickets(boardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []board.Ticket{
+		{ID: "post-1", Column: "Write", Stage: "Review", Factory: "blog"},
+		{ID: "post-2", Column: "Write", Factory: "podcast"},
+		{ID: "post-3", Column: "Write"},
+		{ID: "post-4", Column: "Published", Stage: "Published", Factory: "blog"},
+	}
+	if !slices.Equal(tickets, want) {
+		t.Errorf("saved board = %+v, want %+v", tickets, want)
+	}
+}
+
+func TestDispatchDryRunWithAFactoryListsOnlyTheTicketsThatCarryIt(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactoryOnASharedBoard(t, ticketsOfTwoFactoriesAndNone)
+
+	stdout := mustDispatchOK(t, "--dry-run", configPath, boardPath)
+
+	if !strings.Contains(stdout, `post-1 in "Write" (stage write, script)`) || !strings.Contains(stdout, `post-4 in "Write" (stage review, human)`) {
+		t.Errorf("the dry run does not list the blog tickets in their stages:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "post-2") || strings.Contains(stdout, "post-3") {
+		t.Errorf("the dry run lists a ticket that is not the blog factory's:\n%s", stdout)
 	}
 }
