@@ -59,7 +59,7 @@ func Write(w io.Writer, generatedAt time.Time, factory Factory, statuses []engin
 		})
 	}
 	encoder := json.NewEncoder(w)
-	// Reasons hold arrows such as "review -> done", which would otherwise print as >.
+	// Reasons hold arrows such as "review -> done", which would otherwise print as \u003e.
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(document{
