@@ -98,7 +98,7 @@ Write the result file the prompt names, with the fields it lists. The `outcome` 
 
 - `reproduced`: the test fails because of the bug.
 - `not-reproduced`: you followed the issue and the bug is not there. Say what you tried.
-- `unclear`: the issue lacks something you cannot work out. Say what is missing.
+- `unclear`: the issue lacks something you cannot work out, or an install in step 1 failed. Say what is missing, or give the install error.
 - `needs-screen-reader`: the bug can only be shown by what a screen reader says (the screen reader level).
 
 Write the `reason` as plain lines, one short line for each item. Leave out a line that does not apply.
