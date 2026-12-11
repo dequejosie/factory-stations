@@ -38,7 +38,7 @@ type factoryHeader struct {
 type ticket struct {
 	ID     string `json:"id"`
 	Stage  string `json:"stage,omitempty"`
-	Column string `json:"column"`
+	Column string `json:"column,omitempty"`
 	Status string `json:"status"`
 	Reason string `json:"reason"`
 	Folder string `json:"folder,omitempty"`
