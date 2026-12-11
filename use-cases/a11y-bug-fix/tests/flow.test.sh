@@ -51,6 +51,9 @@ agent_ran "a ticket in Reproduce"
 expect_column "Needs you" "Reproduce with not-reproduced"
 expect_matched "outcome == 'not-reproduced'" "Reproduce with not-reproduced"
 
+dispatch_once "$(jq -r '.stages[0].column' "$work/factory/stations.json")" not-reproduced
+agent_ran "a ticket in the first stage's column, after one pass"
+
 dispatch_once Reproduce needs-screen-reader
 expect_column "Confirm" "Reproduce with needs-screen-reader"
 expect_matched "outcome == 'needs-screen-reader'" "Reproduce with needs-screen-reader"

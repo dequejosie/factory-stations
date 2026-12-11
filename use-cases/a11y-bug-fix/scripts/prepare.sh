@@ -2,6 +2,8 @@
 # A fresh checkout has no node_modules, so nothing can run until dependencies are installed.
 # The lockfile says which package manager the repo uses. A repo without one fails loudly,
 # because guessing could install different versions than the repo expects.
+# The Reproduce agent passes each folder, because no doc says its shell sees the STATIONS_REPO_PATH_* variables.
+# It writes no result: the agent session that runs it has STATIONS_RESULT_FILE too, so a result here would set the agent's result too early.
 set -eu
 
 install_dependencies() {
@@ -18,11 +20,13 @@ install_dependencies() {
   fi
 }
 
-repo_paths=$(env | sed -n 's/^STATIONS_REPO_PATH_[^=]*=//p')
-[ -n "$repo_paths" ] || { echo "no STATIONS_REPO_PATH_* variable is set" >&2; exit 1; }
+if [ "$#" -gt 0 ]; then
+  repo_paths=$(printf '%s\n' "$@")
+else
+  repo_paths=$(env | sed -n 's/^STATIONS_REPO_PATH_[^=]*=//p')
+  [ -n "$repo_paths" ] || { echo "no folder argument and no STATIONS_REPO_PATH_* variable is set" >&2; exit 1; }
+fi
 
 echo "$repo_paths" | while IFS= read -r repo_path; do
   (install_dependencies "$repo_path")
 done
-
-echo '{"outcome":"succeeded"}' > "$STATIONS_RESULT_FILE"
