@@ -277,9 +277,13 @@ func TestDryRunUsesTheSavedCounts(t *testing.T) {
 
 const oneTicketInWrite = `{"tickets":[{"id":"post-1","column":"Write"}]}`
 
+func lockPathOfBoard(boardPath string) string {
+	return strings.TrimSuffix(boardPath, ".json") + ".lock"
+}
+
 func holdLockFor(t *testing.T, boardPath string) {
 	t.Helper()
-	lock, err := lockfile.Acquire(strings.TrimSuffix(boardPath, ".json") + ".lock")
+	lock, err := lockfile.Acquire(lockPathOfBoard(boardPath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,6 +310,21 @@ func TestDispatchRefusesToRunWhileAnotherRunHoldsTheLock(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(boardPath), "board.history.json")); err == nil {
 		t.Error("a refused run wrote a history file")
+	}
+}
+
+// A script retries on exit 3, so a lock that cannot be taken for another reason must not look held.
+// A non-empty folder at the lock path is such a reason: it cannot be read or removed.
+func TestDispatchExitsOneWhenTheLockFileCannotBeTaken(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	if err := os.MkdirAll(filepath.Join(lockPathOfBoard(boardPath), "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, stderr := runCommand("dispatch", configPath, boardPath)
+
+	if code != 1 || strings.Contains(stderr, "another dispatch is running") {
+		t.Errorf("exit code = %d, stderr = %q, want 1 and no word of another dispatch", code, stderr)
 	}
 }
 
