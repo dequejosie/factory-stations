@@ -61,6 +61,10 @@ type Decision struct {
 }
 
 func (d Decision) String() string {
+	return d.TicketID + ": " + d.whatHappens()
+}
+
+func (d Decision) whatHappens() string {
 	where := "stays"
 	switch {
 	case d.To != "":
@@ -68,7 +72,7 @@ func (d Decision) String() string {
 	case d.From != "":
 		where = "stays in " + d.From
 	}
-	line := d.TicketID + ": " + where
+	line := where
 	if d.Outcome != "" {
 		line += fmt.Sprintf(" (outcome %q)", d.Outcome)
 	}
