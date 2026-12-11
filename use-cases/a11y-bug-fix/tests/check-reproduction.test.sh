@@ -6,8 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
 
-export GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@example.com
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+. "$here/tests/git-repo.sh"
 
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 
@@ -24,15 +23,8 @@ chmod +x "$work/bin/pnpm"
 new_ticket() {
   ticket="$work/ticket-$1"
   mkdir -p "$ticket"
-  git init -q --bare -b main "$ticket/origin.git"
-  git clone -q "$ticket/origin.git" "$ticket/axe-extension" 2>/dev/null
-  (
-    cd "$ticket/axe-extension"
-    mkdir src && echo base > src/a.tsx
-    git add . && git commit -qm base && git push -q origin main
-    git remote set-head origin -a > /dev/null
-    git checkout -q -b "ticket-$1"
-  )
+  new_repo "$ticket/origin.git" "$ticket/axe-extension"
+  git -C "$ticket/axe-extension" checkout -q -b "ticket-$1"
 }
 
 commit_files() { # subject-and-body, files...

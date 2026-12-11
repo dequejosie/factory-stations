@@ -19,7 +19,7 @@
       ] },
       "transitions": [
         { "when": "outcome == 'reproduced'", "to": "check-reproduction" },
-        { "when": "outcome == 'needs-screen-reader'", "to": "run-voiceover" },
+        { "when": "outcome == 'needs-screen-reader'", "to": "confirm" },
         { "when": "outcome == 'not-reproduced'", "to": "needs-you" },
         { "when": "outcome == 'unclear'", "to": "needs-you" }
       ],
@@ -37,11 +37,6 @@
       "transitions": [
         { "when": "outcome == 'approved'", "to": "reproduced" },
         { "when": "outcome == 'changes-requested'", "to": "reproduce" }
-      ] },
-    { "id": "run-voiceover", "name": "Run VoiceOver", "kind": "human", "column": "Run VoiceOver",
-      "transitions": [
-        { "when": "outcome == 'recorded'", "to": "confirm" },
-        { "when": "outcome == 'retry'", "to": "reproduce" }
       ] },
     { "id": "needs-you", "name": "Needs you", "kind": "human", "column": "Needs you",
       "transitions": [ { "when": "outcome == 'retry'", "to": "reproduce" } ] },
