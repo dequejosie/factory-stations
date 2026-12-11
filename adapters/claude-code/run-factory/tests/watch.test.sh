@@ -10,6 +10,7 @@ fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 
 idle_with_no_tickets='{"factory":{"state":"idle","configChanged":false},"tickets":[]}'
 one_waiting_ticket='{"factory":{"state":"idle","configChanged":false},"tickets":[{"id":"T-1","stage":"review","column":"Review","status":"waiting","reason":"waits for a person in Review"}]}'
+busy_with_one_queued_ticket='{"factory":{"state":"busy","configChanged":false},"tickets":[{"id":"T-1","stage":"draft","column":"Draft","status":"queued","reason":"Draft runs next"}]}'
 
 new_case() { # dispatch exit codes, one per round
   FAKE_DIR=$(mktemp -d "$work/case.XXXXXX")
@@ -79,8 +80,15 @@ events error | jq -e '.message | contains("status 1: cannot read the board")' > 
 
 new_case "0 4"
 touch "$FAKE_DIR/dispatch-runs-long"
+echo "$busy_with_one_queued_ticket" > "$FAKE_DIR/state-at-dispatch-start-1"
+echo "$one_waiting_ticket" > "$FAKE_DIR/state-after-dispatch-1"
 watch cfg.json board.json --every 1s
 [ -e "$FAKE_DIR/status-checked-during-dispatch" ] || fail "status was not checked while a long dispatch ran"
+[ "$(count_events changed)" = 2 ] || fail "a long dispatch that changed the snapshot twice printed $(count_events changed) changed lines, want 2: $(cat "$FAKE_DIR/out")"
+[ "$(events changed | head -n 1 | jq -c '[.dispatch, .snapshot.factory.state, .snapshot.tickets[0].id]')" = '[[],"busy","T-1"]' ] ||
+  fail "the line printed during a long dispatch does not hold an empty dispatch and the new ticket: $(events changed | head -n 1)"
+[ "$(events changed | sed -n 2p | jq -c '[.dispatch, .snapshot.factory.state]')" = '[["dispatch 1 moved a ticket"],"idle"]' ] ||
+  fail "the line printed after a long dispatch does not hold its dispatch lines and the idle snapshot: $(events changed | sed -n 2p)"
 
 new_case "0 4"
 watch --accept-config cfg.json board.json --every 1s

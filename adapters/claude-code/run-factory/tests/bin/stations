@@ -8,14 +8,15 @@ next_call() { # name
   echo "$calls"
 }
 
-status_calls() { cat "$FAKE_DIR/status-calls" 2>/dev/null || echo 0; }
+# Counted when a status call has printed, so the snapshot it read is already out.
+finished_status_calls() { cat "$FAKE_DIR/status-finished-calls" 2>/dev/null || echo 0; }
 
 # A real stage can run for a long time; this one ends only once the caller has
 # looked at the status, or after five seconds.
 wait_for_a_status_check() {
-  before=$(status_calls)
+  before=$(finished_status_calls)
   tries=0
-  while [ "$(status_calls)" = "$before" ] && [ "$tries" -lt 50 ]; do
+  while [ "$(finished_status_calls)" = "$before" ] && [ "$tries" -lt 50 ]; do
     sleep 0.1
     tries=$((tries + 1))
   done
@@ -23,11 +24,25 @@ wait_for_a_status_check() {
   return 0
 }
 
+# Gives up after ten seconds, so a watch.sh that never stops it cannot hang the tests.
+run_until_stopped() {
+  trap 'touch "$FAKE_DIR/dispatch-got-term"; exit 143' TERM
+  tries=0
+  while [ "$tries" -lt 100 ]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  touch "$FAKE_DIR/dispatch-was-not-stopped"
+}
+
 case "$1" in
 dispatch)
   call=$(next_call dispatch)
   echo "$*" >> "$FAKE_DIR/dispatch-args"
+  echo "$$" > "$FAKE_DIR/dispatch-pid"
+  [ -e "$FAKE_DIR/state-at-dispatch-start-$call" ] && cp "$FAKE_DIR/state-at-dispatch-start-$call" "$FAKE_DIR/state"
   [ -e "$FAKE_DIR/dispatch-runs-long" ] && wait_for_a_status_check
+  [ -e "$FAKE_DIR/dispatch-runs-until-stopped" ] && run_until_stopped
   [ -e "$FAKE_DIR/state-after-dispatch-$call" ] && cp "$FAKE_DIR/state-after-dispatch-$call" "$FAKE_DIR/state"
   echo "dispatch $call moved a ticket"
   code=$(sed -n "${call}p" "$FAKE_DIR/dispatch-codes" 2>/dev/null)
@@ -48,6 +63,7 @@ status)
     exit 1
   fi
   jq -c --arg at "2026-12-11T10:00:0$call" '{version: 1, generatedAt: $at} + .' "$FAKE_DIR/state"
+  next_call status-finished > /dev/null
   ;;
 *)
   echo "fake stations: unexpected command: $*" >&2
