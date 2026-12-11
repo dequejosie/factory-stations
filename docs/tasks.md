@@ -19,6 +19,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 6 | GitHub board | done, and checked by hand |
 | 6b | history file records the config and each decision | done |
 | 6c | an attempt limit the engine applies | done |
+| 6d | one shared board for several factories: a Stage field and a Factory field | not started, draft |
 | 7 | a time limit for stage commands | done |
 | 8 | the agent stage | done, and checked by hand |
 | 8b | a working folder per ticket | done, and checked by hand with Claude Code |
@@ -38,7 +39,8 @@ Each word has one meaning. If a doc or test needs a second meaning, pick a new w
 - **Stage:** one step of a factory, with a name, a kind and rules. Say "stage", never "station". "Stations" is only the project's name.
 - **Kind:** what a stage does. `agent` runs an AI with skills. `script` runs a command. `human` waits for a person. `done` means the ticket is finished.
 - **Ticket:** one piece of work that moves through the stages.
-- **Board and column:** the board is where tickets are tracked. Each stage has exactly one column, and no two stages share one. That is how the engine finds a ticket's stage.
+- **Board and column:** the board is where tickets are tracked. A column is a ticket's status on the board. Today each stage has exactly one column, and the engine finds a ticket's stage from it. Slice 6d changes this: stages may share a column, and the engine reads the ticket's stage from the board's Stage field.
+- **Factory name:** the optional `factory` in a config. It marks which tickets belong to this factory when several factories share one board (slice 6d).
 - **Source:** a command that lists new tickets. New tickets enter at the first stage in the list.
 - **Outcome:** the word a stage reports when it ends, such as `succeeded`, `failed` or `approved`. Only the stage's own transitions read it.
 - **Transition:** a rule with a condition (`when`) and a target stage (`to`). The first condition that is true wins.
@@ -134,6 +136,8 @@ Top-level properties, all optional:
 - `repos`: repo names, such as `["web-app", "api"]`. With `repos`, each ticket gets a ticket folder (slice 8b).
 - `reposDir`: the folder that holds one clone of each repo, named after the repo. Needed with `repos`.
 - `workRoot`: the folder that holds the ticket folders. Needed with `repos`. Keep it outside every clone.
+- `factory`: this factory's name, for a board that several factories share (slice 6d, planned).
+- `intakeColumn`: the column where a person puts a ticket for this factory to pick up (slice 6d, planned). Without it, the first stage's column is used.
 
 `reposDir` and `workRoot` may start with `~/` for the home folder.
 
@@ -334,6 +338,49 @@ Today a loop has a cap only when the config author writes something like `failur
 Finished when: `go test ./...` passes, and a copy of the example with a stage that always loops stops after the limit without any `failuresInARow` rule in its config.
 
 Decided: the default is 3 (`config.DefaultMaxAttempts`, the one place it is written). It is a constant, not an environment variable, because the limit changes what the engine does and should be the same on every machine. A `defaultMaxAttempts` field in the config can be added when someone needs one.
+
+## Slice 6d - one shared board for several factories  (Claude writes, you review)  [not started, draft]
+
+Principles: 1 (the `Board` interface stays the only door to a board), 2 (column names live only in the config, and the rule for state file names is written once), 3 (finding a ticket's stage and filtering by factory are each one small piece), 4 (every change adds a field and old configs and boards keep working).
+
+Today a ticket's column is its stage, so each factory needs its own columns. A team cannot have one board with the same columns for every factory. This slice splits the idea in three. The **column** is the team's shared status. The **stage** is where the ticket is inside a factory. The **factory name** says which factory owns the ticket.
+
+1. A ticket gets two more board fields, `stage` and `factory`. Both are empty on a board that does not use them.
+2. A config may set `factory` (a name of letters, digits, `-` and `_`, because it goes into file names) and `intakeColumn`. Both are part of `config.Fingerprint`, and an unset field leaves the hash as it was.
+3. Stages may share a column. This replaces test 10 of slice 1. `validate` instead requires every stage `name` to be different, because the Stage field shows names.
+4. The engine finds a ticket's stage in this order:
+   1. The ticket has a `stage`: use that stage. A name no stage has is a decision that says so, and nothing runs.
+   2. No `stage`, and the ticket is in the intake column: it enters the first stage.
+   3. No `stage`, and exactly one stage uses the ticket's column: use it. This keeps a board that has only columns working as it does today.
+   4. Otherwise nothing runs, and the decision says the ticket has no stage and which column it is in.
+5. When the config sets `factory`, the engine skips every ticket whose `factory` is different or empty, and prints no line for it. Without `factory` the engine takes every ticket, as today.
+6. `Board.Move` takes the stage and the column. It sets both and clears the outcome. The printed line and the event log name the stage and the column.
+7. A file board reads and saves `stage` and `factory` on each ticket.
+8. A GitHub board reads two more project fields, `Stage` and `Factory`, and `Move` sets `Status` and `Stage` together. `stations init` adds what is missing: a Status option for each column, a `Stage` option for each stage name, a `Factory` option for the factory name, and the `Outcome` field. It still never removes or renames anything.
+9. The saved state of a factory (counts, lock, event log) is named after the board and the factory, so two factories on one board do not share a lock or overwrite each other's counts. The one function that gives the base path adds the factory name. With no `factory` the path is as it is today.
+10. Tests, each written first:
+    - Two stages that share a column pass `validate`. Two stages with the same name fail, naming both.
+    - A bad `factory` name fails. A config with neither new field has the same fingerprint as before, and setting either changes it.
+    - A ticket with a `stage` runs that stage even when other stages share its column.
+    - A new ticket in the intake column enters the first stage. A ticket with no stage in a column shared by two stages does not run, and its decision names the column.
+    - A ticket with an unknown stage name does not run, and its decision names the name.
+    - With `factory` set, a ticket of another factory, and a ticket with no factory, are skipped without a line. Without `factory`, every ticket is handled and the existing tests still pass unchanged.
+    - `Move` on the memory board and the file board sets the stage and the column and clears the outcome. A file board with `stage` and `factory` round-trips.
+    - With a fake GitHub client: items become tickets with the right stage and factory. `Move` sets `Status` and `Stage` and clears `Outcome`. `init` adds only what is missing, a second `init` adds nothing, and `init --dry-run` sends no change.
+    - Two configs with different factory names on one GitHub project get different history and lock paths, and one can run while the other holds its lock. A config with no `factory` keeps today's paths.
+    - `stations dispatch` on a copy of `examples/three-stage.json` and its board, with a `factory` and shared columns added, runs only the tickets that carry that factory.
+
+Finished when: `go test ./...` passes. Then check by hand on a throwaway GitHub project: `init`, then a ticket with the factory set, put in the intake column, moves to the shared working column and shows its stage in the Stage field. A second factory's ticket on the same project is left alone.
+
+Then, as a follow-up outside the engine, edit `use-cases/a11y-bug-fix/stations.json` to use the team's columns, its `factory` and its `intakeColumn`. That edit belongs to the use case, so it is not part of this slice.
+
+Decided so far (each can change later):
+- A person does two things to hand a ticket over: set its Factory and put it in the intake column. A later slice could take the factory from a label.
+- Stages where a person acts get no column of their own. They stay in the shared working column, and a saved board view filtered on those stages shows what waits for a person.
+- A ticket whose last stage is a `done` stage may stay in a working column, so the finished column only ever means the work is really finished. The `done` kind still triggers the cleanup of slice 8b.
+- [ticket-status-design.md](ticket-status-design.md) works out status from the column. After this slice it must read the stage. That is a follow-up for slice 12a.
+
+Not decided: the Stage field holds stage names, so renaming a stage in the config leaves old tickets with a name no stage has. The decision then says so. Whether `init` should offer to fix it is left for later.
 
 ## Slice 7 - a time limit for stage commands  (Claude writes, you review)  [done]
 
