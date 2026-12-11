@@ -99,22 +99,32 @@ func (f *Folders) nameFor(ticketID string) (string, error) {
 	return name, nil
 }
 
+// PathOf fails for every id that Prepare refuses, so a caller never shows a folder that cannot exist.
+func (f *Folders) PathOf(ticketID string) (string, error) {
+	name, err := f.nameFor(ticketID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(f.workRoot, name), nil
+}
+
 // Prepare makes the ticket's folder, or finishes or reuses one made before.
 func (f *Folders) Prepare(ticketID string) (Folder, error) {
-	name, err := f.nameFor(ticketID)
+	folderPath, err := f.PathOf(ticketID)
 	if err != nil {
 		return Folder{}, err
 	}
+	branch := filepath.Base(folderPath)
 	f.gitLock.Lock()
 	defer f.gitLock.Unlock()
 
-	folder := Folder{Path: filepath.Join(f.workRoot, name), RepoPaths: map[string]string{}}
+	folder := Folder{Path: folderPath, RepoPaths: map[string]string{}}
 	if err := os.MkdirAll(folder.Path, 0o755); err != nil {
 		return Folder{}, err
 	}
 	for _, repo := range f.repos {
 		checkout := filepath.Join(folder.Path, repo)
-		if err := f.addWorktree(repo, name, checkout); err != nil {
+		if err := f.addWorktree(repo, branch, checkout); err != nil {
 			return Folder{}, fmt.Errorf("repo %q: %w", repo, err)
 		}
 		folder.RepoPaths[repo] = checkout
@@ -148,11 +158,11 @@ func (f *Folders) addWorktree(repo, branch, checkout string) error {
 // changes and a branch with commits that are not pushed, and says so in its error. A later call
 // finishes the job once they are fixed.
 func (f *Folders) CleanUp(ticketID string) error {
-	name, err := f.nameFor(ticketID)
+	folderPath, err := f.PathOf(ticketID)
 	if err != nil {
 		return err
 	}
-	folderPath := filepath.Join(f.workRoot, name)
+	branch := filepath.Base(folderPath)
 	// The folder is removed last, so without it there is nothing left to clean up.
 	if !isDir(folderPath) {
 		return nil
@@ -162,7 +172,7 @@ func (f *Folders) CleanUp(ticketID string) error {
 
 	var kept []error
 	for _, repo := range f.repos {
-		if err := f.removeWorktree(repo, name, filepath.Join(folderPath, repo)); err != nil {
+		if err := f.removeWorktree(repo, branch, filepath.Join(folderPath, repo)); err != nil {
 			kept = append(kept, fmt.Errorf("repo %q: %w", repo, err))
 		}
 	}
