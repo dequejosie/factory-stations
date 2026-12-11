@@ -59,7 +59,7 @@ done
 [ "$operand_count" = 2 ] || usage_exit
 round_seconds=$(to_seconds "$every") || usage_exit
 
-# A short --every means the person wants news sooner, so status is not checked less often than rounds start.
+# A person who asks for short rounds wants news sooner, also while a dispatch runs.
 check_seconds=$seconds_between_status_checks
 [ "$round_seconds" -lt "$check_seconds" ] && check_seconds=$round_seconds
 
@@ -127,7 +127,7 @@ while :; do
     say config-changed "$(cat "$work/dispatch-error")"
     exit "$dispatch_config_changed"
     ;;
-  *) say error "$(cat "$work/dispatch-error")" ;;
+  *) say error "dispatch exited $dispatch_exit: $(cat "$work/dispatch-error")" ;;
   esac
   report_if_snapshot_changed "$work/dispatch-out"
   sleep "$round_seconds"

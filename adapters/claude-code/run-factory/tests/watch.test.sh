@@ -68,7 +68,7 @@ new_case "1 4"
 watch cfg.json board.json --every 1s
 expect_every_line_is_json "a dispatch error"
 [ "$(count_events error)" = 1 ] || fail "a dispatch error printed $(count_events error) error lines, want 1: $(cat "$FAKE_DIR/out")"
-events error | jq -e '.message | contains("dispatch 1: cannot read the board")' > /dev/null || fail "the error line does not hold the dispatch's error: $(events error)"
+events error | jq -e '.message | contains("dispatch exited 1: dispatch 1: cannot read the board")' > /dev/null || fail "the error line does not hold the dispatch's error: $(events error)"
 [ "$(dispatch_calls)" = 2 ] || fail "after a dispatch error the loop ran $(dispatch_calls) dispatches, want 2"
 
 new_case "0 4"
