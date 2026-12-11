@@ -49,13 +49,19 @@ dispatch_once() { # column outcome
 
 column() { jq -r --arg id "$ticket" '.tickets[] | select(.id == $id) | .column' "$board"; }
 expect_column() { [ "$(column)" = "$1" ] || fail "$2: column was $(column), want $1 ($(cat "$work/dispatch-output"))"; }
+# With no factory in the config, the engine names the event log after the board file alone.
+matched() { jq -r --arg id "$ticket" 'select(.ticket == $id) | .matched' "${board%.json}.events.jsonl"; }
+# Needs you is also where onError sends a bad result, so the column alone cannot tell the two apart.
+expect_matched() { [ "$(matched)" = "$1" ] || fail "$2: matched was \"$(matched)\", want \"$1\" ($(cat "$work/dispatch-output"))"; }
 agent_ran() { [ -s "$work/agent-runs" ] || fail "$1: the agent did not run ($(cat "$work/dispatch-output"))"; }
 
 dispatch_once Reproduce not-reproduced
 agent_ran "a ticket in Reproduce"
 expect_column "Needs you" "Reproduce with not-reproduced"
+expect_matched "outcome == 'not-reproduced'" "Reproduce with not-reproduced"
 
 dispatch_once Reproduce needs-screen-reader
 expect_column "Confirm" "Reproduce with needs-screen-reader"
+expect_matched "outcome == 'needs-screen-reader'" "Reproduce with needs-screen-reader"
 
 [ "$failures" -eq 0 ] && echo "ok" || exit 1
