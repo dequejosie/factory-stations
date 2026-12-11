@@ -96,6 +96,16 @@ func TestDispatchRunsTheStageCommandAndMovesTheTicketOnSuccess(t *testing.T) {
 	}
 }
 
+func TestDispatchMovesTheTicketToTheTargetStagesNameAndColumn(t *testing.T) {
+	b := board.NewMemory([]board.Ticket{{ID: "T-1", Column: "Draft"}})
+
+	mustDispatch(t, New(testStages(), b, reporting("succeeded")))
+
+	if got := ticketOf(t, b, "T-1"); got.Stage != "Review" || got.Column != "Review" {
+		t.Errorf("T-1 = %+v, want stage Review in column Review", got)
+	}
+}
+
 func TestDispatchTakesTheFirstMatchingTransition(t *testing.T) {
 	stages := testStages()
 	stages[0].Transitions = []config.Transition{
@@ -221,9 +231,9 @@ type movesRecorder struct {
 	moves []string
 }
 
-func (r *movesRecorder) Move(ticketID, column string) error {
+func (r *movesRecorder) Move(ticketID, stage, column string) error {
 	r.moves = append(r.moves, ticketID+"->"+column)
-	return r.Memory.Move(ticketID, column)
+	return r.Memory.Move(ticketID, stage, column)
 }
 
 func TestOnlyTheEngineMovesTickets(t *testing.T) {
@@ -325,7 +335,7 @@ func TestAPersonsDecisionCountsAsAnAttempt(t *testing.T) {
 	e := New(stages, b, neverRuns(t))
 
 	e.Dispatch()
-	b.Move("T-1", "Review")
+	b.Move("T-1", "Review", "Review")
 	b.SetOutcome("T-1", "retry")
 	e.Dispatch()
 
@@ -363,11 +373,11 @@ type boardThatCannotMove struct {
 	stuckTicket string
 }
 
-func (b boardThatCannotMove) Move(ticketID, column string) error {
+func (b boardThatCannotMove) Move(ticketID, stage, column string) error {
 	if ticketID == b.stuckTicket {
 		return errors.New("disk is full")
 	}
-	return b.Memory.Move(ticketID, column)
+	return b.Memory.Move(ticketID, stage, column)
 }
 
 func TestDispatchReportsAFailedMoveAndCarriesOn(t *testing.T) {

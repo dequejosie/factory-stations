@@ -10,7 +10,7 @@ import (
 func TestMemoryBoardMovesATicketToAColumn(t *testing.T) {
 	b := NewMemory([]Ticket{{ID: "T-1", Column: "Draft"}, {ID: "T-2", Column: "Review"}})
 
-	b.Move("T-1", "Review")
+	b.Move("T-1", "Review", "Review")
 
 	got := mustList(t, b)
 	if got[0].Column != "Review" || got[1].Column != "Review" {
@@ -21,7 +21,7 @@ func TestMemoryBoardMovesATicketToAColumn(t *testing.T) {
 func TestMemoryBoardRefusesToMoveAnUnknownTicket(t *testing.T) {
 	b := NewMemory([]Ticket{{ID: "T-1", Column: "Draft"}})
 
-	err := b.Move("T-9", "Review")
+	err := b.Move("T-9", "Review", "Review")
 
 	if err == nil {
 		t.Error("Move() of an unknown ticket returned no error")
@@ -51,7 +51,7 @@ func TestLoadTicketsReadsABoardFile(t *testing.T) {
 func TestMemoryBoardMoveClearsThePersonsOutcome(t *testing.T) {
 	b := NewMemory([]Ticket{{ID: "T-1", Column: "Review", Outcome: "approved"}})
 
-	b.Move("T-1", "Done")
+	b.Move("T-1", "Done", "Done")
 
 	if got := mustList(t, b)[0]; got.Outcome != "" {
 		t.Errorf("Outcome = %q after Move, want it cleared", got.Outcome)
@@ -101,7 +101,7 @@ func TestFileBoardSavesEveryMoveToDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := b.Move("T-1", "Done"); err != nil {
+	if err := b.Move("T-1", "Done", "Done"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,7 +109,7 @@ func TestFileBoardSavesEveryMoveToDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Ticket{{ID: "T-1", Column: "Done"}, {ID: "T-2", Column: "Draft"}}
+	want := []Ticket{{ID: "T-1", Column: "Done", Stage: "Done"}, {ID: "T-2", Column: "Draft"}}
 	if len(reopened) != 2 || reopened[0] != want[0] || reopened[1] != want[1] {
 		t.Errorf("file holds %+v, want %+v", reopened, want)
 	}
@@ -122,7 +122,7 @@ func TestFileBoardLeavesNoTemporaryFilesBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := b.Move("T-1", "Review"); err != nil {
+	if err := b.Move("T-1", "Review", "Review"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -143,7 +143,7 @@ func TestFileBoardRefusesToMoveAnUnknownTicketAndLeavesTheFileAlone(t *testing.T
 		t.Fatal(err)
 	}
 
-	if err := b.Move("T-9", "Review"); err == nil {
+	if err := b.Move("T-9", "Review", "Review"); err == nil {
 		t.Error("Move() of an unknown ticket returned no error")
 	}
 
@@ -169,7 +169,7 @@ func TestFileBoardDoesNotWriteEmptyOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := b.Move("T-1", "Review"); err != nil {
+	if err := b.Move("T-1", "Review", "Review"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -197,6 +197,45 @@ func TestFileBoardOffersNoWayToChangeATicketWithoutSaving(t *testing.T) {
 	}
 	if _, unsaved := any(fileBoard).(outcomeSetter); unsaved {
 		t.Error("File has SetOutcome, which would change a ticket without saving it")
+	}
+}
+
+func TestMemoryBoardMoveSetsTheStageAndTheColumnAndClearsTheOutcome(t *testing.T) {
+	b := NewMemory([]Ticket{{ID: "T-1", Column: "Working", Stage: "Check", Factory: "bug-fix", Outcome: "approved"}})
+
+	if err := b.Move("T-1", "Fix", "Working"); err != nil {
+		t.Fatal(err)
+	}
+
+	want := Ticket{ID: "T-1", Column: "Working", Stage: "Fix", Factory: "bug-fix"}
+	if got := mustList(t, b)[0]; got != want {
+		t.Errorf("Tickets()[0] = %+v, want %+v", got, want)
+	}
+}
+
+func TestFileBoardSavesTheStageAndKeepsEachTicketsFactory(t *testing.T) {
+	path := writeBoardFile(t, `{"tickets":[
+		{"id":"T-1","column":"Working","stage":"Check","factory":"bug-fix","outcome":"approved"},
+		{"id":"T-2","column":"Working","stage":"Fix","factory":"triage"}]}`)
+	b, err := OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.Move("T-1", "Fix", "Working"); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := LoadTickets(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Ticket{
+		{ID: "T-1", Column: "Working", Stage: "Fix", Factory: "bug-fix"},
+		{ID: "T-2", Column: "Working", Stage: "Fix", Factory: "triage"},
+	}
+	if len(reopened) != 2 || reopened[0] != want[0] || reopened[1] != want[1] {
+		t.Errorf("file holds %+v, want %+v", reopened, want)
 	}
 }
 

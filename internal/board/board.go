@@ -13,6 +13,11 @@ import (
 type Ticket struct {
 	ID     string `json:"id"`
 	Column string `json:"column"`
+	// Stage is the name of the ticket's stage. It is empty on a board that keeps only columns,
+	// and for a new ticket that has not entered a stage yet.
+	Stage string `json:"stage,omitempty"`
+	// Factory is empty on a board that only one factory uses.
+	Factory string `json:"factory,omitempty"`
 	// Outcome is empty until a person ends a human stage by setting it.
 	Outcome string `json:"outcome,omitempty"`
 }
@@ -21,7 +26,7 @@ type Board interface {
 	// Tickets can fail because a real board is listed over the network.
 	Tickets() ([]Ticket, error)
 	// Move also clears the ticket's outcome, so a person's decision is used only once.
-	Move(ticketID, column string) error
+	Move(ticketID, stage, column string) error
 }
 
 type Memory struct {
@@ -36,10 +41,11 @@ func (m *Memory) Tickets() ([]Ticket, error) {
 	return append([]Ticket(nil), m.tickets...), nil
 }
 
-func (m *Memory) Move(ticketID, column string) error {
+func (m *Memory) Move(ticketID, stage, column string) error {
 	for i := range m.tickets {
 		if m.tickets[i].ID == ticketID {
 			m.tickets[i].Column = column
+			m.tickets[i].Stage = stage
 			m.tickets[i].Outcome = ""
 			return nil
 		}
@@ -88,8 +94,8 @@ func (f *File) Tickets() ([]Ticket, error) {
 	return f.memory.Tickets()
 }
 
-func (f *File) Move(ticketID, column string) error {
-	if err := f.memory.Move(ticketID, column); err != nil {
+func (f *File) Move(ticketID, stage, column string) error {
+	if err := f.memory.Move(ticketID, stage, column); err != nil {
 		return err
 	}
 	return f.save()

@@ -103,7 +103,7 @@ func TestMoveSetsStatusAndClearsOutcomeInOneRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := b.Move("acme/app#7", "Write"); err != nil {
+	if err := b.Move("acme/app#7", "Write", "Write"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -131,7 +131,7 @@ func TestMoveReturnsAnErrorWhenGitHubRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := b.Move("acme/app#7", "Write")
+	err := b.Move("acme/app#7", "Write", "Write")
 
 	if err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Errorf("err = %v, want the client's error", err)
@@ -145,10 +145,10 @@ func TestMoveRefusesAnUnknownTicketOrColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := b.Move("acme/app#99", "Write"); err == nil {
+	if err := b.Move("acme/app#99", "Write", "Write"); err == nil {
 		t.Error("Move of an unknown ticket returned no error")
 	}
-	if err := b.Move("acme/app#7", "Nowhere"); err == nil || !strings.Contains(err.Error(), "stations init") {
+	if err := b.Move("acme/app#7", "Nowhere", "Nowhere"); err == nil || !strings.Contains(err.Error(), "stations init") {
 		t.Errorf("err = %v, want an unknown column to point to stations init", err)
 	}
 	if len(client.Mutations()) != 0 {
@@ -159,7 +159,7 @@ func TestMoveRefusesAnUnknownTicketOrColumn(t *testing.T) {
 func TestMoveLoadsTheProjectItselfWhenNobodyListedFirst(t *testing.T) {
 	client := &githubtest.Client{Replies: []string{githubtest.ProjectReply(fieldsJSON(), githubtest.IssueItem("I-1", 7, "Review", ""), false, "")}}
 
-	if err := Open(client, testRef).Move("acme/app#7", "Write"); err != nil {
+	if err := Open(client, testRef).Move("acme/app#7", "Write", "Write"); err != nil {
 		t.Fatal(err)
 	}
 

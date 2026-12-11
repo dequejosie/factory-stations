@@ -201,7 +201,7 @@ func (e *Engine) route(ticket board.Ticket, stage config.Stage, result Result, r
 		return decision
 	}
 	targetStage, _ := stageByID(e.stages, decision.To)
-	if err := e.board.Move(ticket.ID, targetStage.Column); err != nil {
+	if err := e.board.Move(ticket.ID, targetStage.Name, targetStage.Column); err != nil {
 		decision.To = ""
 		decision.Reason = fmt.Sprintf("could not move to %q: %v", targetStage.Column, err)
 	}

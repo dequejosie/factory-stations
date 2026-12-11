@@ -33,7 +33,7 @@ mutation($project: ID!, $item: ID!, $statusField: ID!, $option: String!, $outcom
 
 // Move sets Status and clears Outcome in one request. GitHub does not make the two changes atomic,
 // so a failure comes back as an error and the next run reads the real state again.
-func (b *Board) Move(ticketID, column string) error {
+func (b *Board) Move(ticketID, stage, column string) error {
 	if err := b.load(); err != nil {
 		return err
 	}
