@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-02T19:30:00Z",
+  "factory": {
+    "state": "busy",
+    "configChanged": true
+  },
+  "tickets": [
+    {
+      "id": "T-1",
+      "stage": "review",
+      "column": "Review",
+      "status": "queued",
+      "reason": "review -> done (outcome \"approved\") in column \"Done\"",
+      "folder": "/work/T-1"
+    },
+    {
+      "id": "T-2",
+      "stage": "",
+      "column": "Working",
+      "status": "stuck",
+      "reason": "no stage uses column \"Working\""
+    }
+  ]
+}
