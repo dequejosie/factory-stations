@@ -44,7 +44,8 @@ func TestLoadRejectsInvalidConfigs(t *testing.T) {
 		{"agent without skills", "agent-without-skills.json", `stage "gate": kind agent needs skills`},
 		{"script without run", "script-without-run.json", `stage "gate": kind script needs run`},
 		{"condition that does not parse", "bad-condition.json", `stage "gate", transition 1: invalid condition`},
-		{"duplicate column", "duplicate-column.json", `stage "help": column "Gate" is already used by stage "gate"`},
+		{"duplicate name", "duplicate-name.json", `stage "help": name "Gate" is already used by stage "gate"`},
+		{"missing name", "missing-name.json", `stage "help": name is required`},
 		{"max attempts of zero", "max-attempts-zero.json", `stage "gate": maxAttempts must be 1 or more`},
 		{"max attempts on a human stage", "max-attempts-on-human.json", `stage "help": maxAttempts does nothing on a human stage`},
 		{"timeout that is not a duration", "timeout-not-a-duration.json", `stage "gate": timeout "ten minutes" is not a duration such as "10m"`},
@@ -80,10 +81,21 @@ func TestLoadReportsEveryError(t *testing.T) {
 	if err == nil {
 		t.Fatal("got no error")
 	}
-	for _, want := range []string{`unknown kind "scirpt"`, `column "Gate" is already used`} {
+	for _, want := range []string{`unknown kind "scirpt"`, `name "Gate" is already used`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("got error %q, want it to also contain %q", err, want)
 		}
+	}
+}
+
+func TestStagesMayShareAColumn(t *testing.T) {
+	config := Config{Stages: []Stage{
+		{ID: "gate", Name: "Gate", Kind: KindScript, Column: "Working", Run: "true", Transitions: []Transition{{When: "outcome == 'succeeded'", To: "help"}}},
+		{ID: "help", Name: "Help", Kind: KindHuman, Column: "Working"},
+	}}
+
+	if err := Validate(config); err != nil {
+		t.Errorf("Validate() = %v, want no error", err)
 	}
 }
 
@@ -228,8 +240,8 @@ func TestRepoPathVariableIsTheNameInCapitalsWithDashesAsUnderscores(t *testing.T
 
 func TestAConfigWithReposIsValid(t *testing.T) {
 	config := Config{Repos: []string{"app", "web-app"}, ReposDir: "/clones", WorkRoot: "/work", Stages: []Stage{
-		{ID: "gate", Kind: KindScript, Column: "Gate", Run: "true", Transitions: []Transition{{When: "outcome == 'succeeded'", To: "help"}}},
-		{ID: "help", Kind: KindHuman, Column: "Help"},
+		{ID: "gate", Name: "Gate", Kind: KindScript, Column: "Gate", Run: "true", Transitions: []Transition{{When: "outcome == 'succeeded'", To: "help"}}},
+		{ID: "help", Name: "Help", Kind: KindHuman, Column: "Help"},
 	}}
 
 	if err := Validate(config); err != nil {
@@ -239,12 +251,12 @@ func TestAConfigWithReposIsValid(t *testing.T) {
 
 func TestAnAgentStageMayGoToDoneThroughAScriptStage(t *testing.T) {
 	config := Config{AgentCommand: "ai", Stages: []Stage{
-		{ID: "gate", Kind: KindAgent, Column: "Gate", Skills: []string{"check"}, Timeout: "10m", OnError: "help",
+		{ID: "gate", Name: "Gate", Kind: KindAgent, Column: "Gate", Skills: []string{"check"}, Timeout: "10m", OnError: "help",
 			Transitions: []Transition{{When: "outcome == 'succeeded'", To: "verify"}}},
-		{ID: "verify", Kind: KindScript, Column: "Verify", Run: "true", OnError: "help",
+		{ID: "verify", Name: "Verify", Kind: KindScript, Column: "Verify", Run: "true", OnError: "help",
 			Transitions: []Transition{{When: "outcome == 'succeeded'", To: "done"}}},
-		{ID: "help", Kind: KindHuman, Column: "Help"},
-		{ID: "done", Kind: KindDone, Column: "Done"},
+		{ID: "help", Name: "Help", Kind: KindHuman, Column: "Help"},
+		{ID: "done", Name: "Done", Kind: KindDone, Column: "Done"},
 	}}
 
 	if err := Validate(config); err != nil {

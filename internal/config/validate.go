@@ -14,7 +14,7 @@ func Validate(config Config) error {
 		return errors.New("no stages")
 	}
 
-	v := validator{agentCommand: config.AgentCommand, stages: stages, byID: map[string]Stage{}, columnOwner: map[string]string{}}
+	v := validator{agentCommand: config.AgentCommand, stages: stages, byID: map[string]Stage{}, nameOwner: map[string]string{}}
 	for i, stage := range stages {
 		v.checkIdentity(i, stage)
 	}
@@ -64,7 +64,7 @@ type validator struct {
 	agentCommand string
 	stages       []Stage
 	byID         map[string]Stage
-	columnOwner  map[string]string
+	nameOwner    map[string]string
 	errs         []error
 }
 
@@ -83,11 +83,16 @@ func (v *validator) checkIdentity(index int, stage Stage) {
 	}
 	v.byID[stage.ID] = stage
 
-	if owner, taken := v.columnOwner[stage.Column]; taken {
-		v.addf("stage %q: column %q is already used by stage %q", stage.ID, stage.Column, owner)
+	// The board's Stage field shows names, so a name must point at one stage.
+	if stage.Name == "" {
+		v.addf("stage %q: name is required", stage.ID)
 		return
 	}
-	v.columnOwner[stage.Column] = stage.ID
+	if owner, taken := v.nameOwner[stage.Name]; taken {
+		v.addf("stage %q: name %q is already used by stage %q", stage.ID, stage.Name, owner)
+		return
+	}
+	v.nameOwner[stage.Name] = stage.ID
 }
 
 func (v *validator) checkStage(stage Stage) {
