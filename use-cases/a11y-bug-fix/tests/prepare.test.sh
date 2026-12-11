@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs scripts/prepare.sh with a fake `pnpm` that records where and how it ran.
+# Runs scripts/prepare.sh with fake package managers that record where and how they ran.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -8,27 +8,43 @@ failures=0
 
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 
-mkdir "$work/bin" "$work/repo"
-cat > "$work/bin/pnpm" <<'FAKE'
+mkdir "$work/bin" "$work/pnpm-repo" "$work/npm-repo" "$work/yarn-repo" "$work/bare-repo"
+touch "$work/pnpm-repo/pnpm-lock.yaml" "$work/npm-repo/package-lock.json" "$work/yarn-repo/yarn.lock"
+for manager in pnpm npm yarn; do
+  cat > "$work/bin/$manager" <<'FAKE'
 #!/bin/sh
-{ pwd -P; printf '%s\n' "$@"; } > "$FAKE_PNPM_CALL"
-exit "${FAKE_PNPM_EXIT:-0}"
+{ pwd -P; printf '%s\n' "$@"; } > "$FAKE_CALL_DIR/$(basename "$0")"
+exit "${FAKE_EXIT:-0}"
 FAKE
-chmod +x "$work/bin/pnpm"
+  chmod +x "$work/bin/$manager"
+done
 
 run_prepare() {
-  FAKE_PNPM_CALL="$work/call" PATH="$work/bin:$PATH" \
-    STATIONS_REPO_PATH_AXE_EXTENSION="$work/repo" STATIONS_RESULT_FILE="$work/result.json" \
+  FAKE_CALL_DIR="$work/calls" PATH="$work/bin:$PATH" STATIONS_RESULT_FILE="$work/result.json" \
     "$here/scripts/prepare.sh"
 }
 
+assert_install() {
+  manager=$1 repo=$2 flag=$3
+  [ "$(sed -n 1p "$work/calls/$manager")" = "$(cd "$work/$repo" && pwd -P)" ] || fail "$manager did not run in $repo"
+  grep -qx -- "$flag" "$work/calls/$manager" || fail "$manager was not run with $flag"
+}
+
+mkdir "$work/calls"
+export STATIONS_REPO_PATH_PNPM_REPO="$work/pnpm-repo" STATIONS_REPO_PATH_NPM_REPO="$work/npm-repo" \
+  STATIONS_REPO_PATH_YARN_REPO="$work/yarn-repo"
 run_prepare
-[ "$(sed -n 1p "$work/call")" = "$(cd "$work/repo" && pwd -P)" ] || fail "pnpm did not run in the repo checkout"
-grep -qx -- "install" "$work/call" && grep -qx -- "--frozen-lockfile" "$work/call" || fail "pnpm was not run as: pnpm install --frozen-lockfile"
+assert_install pnpm pnpm-repo --frozen-lockfile
+assert_install npm npm-repo ci
+assert_install yarn yarn-repo --frozen-lockfile
 [ "$(jq -r .outcome "$work/result.json")" = "succeeded" ] || fail "no succeeded result after a good install"
 
 rm -f "$work/result.json"
-if FAKE_PNPM_EXIT=1 run_prepare; then fail "a failed install must fail the script"; fi
+if FAKE_EXIT=1 run_prepare; then fail "a failed install must fail the script"; fi
 [ ! -e "$work/result.json" ] || fail "a failed install must not write a result"
+
+unset STATIONS_REPO_PATH_PNPM_REPO STATIONS_REPO_PATH_NPM_REPO STATIONS_REPO_PATH_YARN_REPO
+export STATIONS_REPO_PATH_BARE_REPO="$work/bare-repo"
+if run_prepare 2>/dev/null; then fail "a repo with no lockfile must fail, not be skipped silently"; fi
 
 [ "$failures" -eq 0 ] && echo "ok" || exit 1

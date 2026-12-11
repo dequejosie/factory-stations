@@ -1,9 +1,9 @@
 # a11y-bug-fix
 
-A factory that takes one axe-extension accessibility issue from a GitHub issue to a merged pull request.
+A factory that takes one accessibility issue from a GitHub issue to a merged pull request. The repo is set by `repos` in `stations.json`.
 It runs on the engine in this repo, through `stations.json` only.
 
-Built so far: Prepare, Reproduce and Confirm. The rest of the flow is planned in `docs/tasks.md`.
+Built so far: Prepare, Reproduce, Check reproduction, Run VoiceOver (a person) and Confirm. The rest of the flow is planned in `docs/tasks.md`.
 
 ## Parts
 

@@ -14,19 +14,34 @@
       "timeout": "30m",
       "settings": { "allowedTools": [
         "Skill", "Read", "Write", "Edit", "Grep", "Glob",
-        "Bash(git:*)", "Bash(gh issue view:*)", "Bash(pnpm:*)",
+        "Bash(git:*)", "Bash(gh issue view:*)", "Bash(pnpm:*)", "Bash(npm:*)", "Bash(yarn:*)",
         "WebFetch(domain:dequeuniversity.com)", "WebFetch(domain:www.w3.org)"
       ] },
       "transitions": [
-        { "when": "outcome == 'reproduced'", "to": "confirm" },
+        { "when": "outcome == 'reproduced'", "to": "check-reproduction" },
+        { "when": "outcome == 'needs-screen-reader'", "to": "run-voiceover" },
         { "when": "outcome == 'not-reproduced'", "to": "needs-you" },
         { "when": "outcome == 'unclear'", "to": "needs-you" }
+      ],
+      "onError": "needs-you" },
+    { "id": "check-reproduction", "name": "Check reproduction", "kind": "script", "column": "Check reproduction",
+      "run": "\"$STATIONS_CONFIG_DIR/scripts/check-reproduction.sh\"",
+      "timeout": "20m",
+      "settings": { "testCommand": "pnpm run test:file" },
+      "transitions": [
+        { "when": "outcome == 'confirmed-failing' || outcome == 'unverified'", "to": "confirm" },
+        { "when": "outcome == 'invalid' || outcome == 'passes-unexpectedly' || outcome == 'not-a-real-failure'", "to": "reproduce" }
       ],
       "onError": "needs-you" },
     { "id": "confirm", "name": "Confirm", "kind": "human", "column": "Confirm",
       "transitions": [
         { "when": "outcome == 'approved'", "to": "reproduced" },
         { "when": "outcome == 'changes-requested'", "to": "reproduce" }
+      ] },
+    { "id": "run-voiceover", "name": "Run VoiceOver", "kind": "human", "column": "Run VoiceOver",
+      "transitions": [
+        { "when": "outcome == 'recorded'", "to": "confirm" },
+        { "when": "outcome == 'retry'", "to": "reproduce" }
       ] },
     { "id": "needs-you", "name": "Needs you", "kind": "human", "column": "Needs you",
       "transitions": [ { "when": "outcome == 'retry'", "to": "reproduce" } ] },
