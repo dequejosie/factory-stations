@@ -7,8 +7,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
 
-export GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@example.com
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+. "$here/tests/git-repo.sh"
 
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 
@@ -20,15 +19,7 @@ printf '{"outcome":"%s"}\n' "$FAKE_OUTCOME" > "$STATIONS_RESULT_FILE"
 FAKE
 chmod +x "$work/bin/fake-agent"
 
-# The engine makes each ticket's checkout from this clone, after a fetch, on a branch from origin/HEAD.
-git init -q --bare -b main "$work/origin.git"
-git clone -q "$work/origin.git" "$work/repos/axe-extension" 2>/dev/null
-(
-  cd "$work/repos/axe-extension"
-  echo base > README.md
-  git add . && git commit -qm base && git push -q origin main
-  git remote set-head origin -a > /dev/null
-)
+new_repo "$work/origin.git" "$work/repos/axe-extension"
 
 cp -R "$here/scripts" "$work/factory/scripts"
 jq --arg agent "\"$work/bin/fake-agent\"" --arg repos "$work/repos" --arg tickets "$work/tickets" \
