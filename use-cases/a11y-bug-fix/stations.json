@@ -4,17 +4,13 @@
   "reposDir": "~/Deque",
   "workRoot": "~/Deque/work",
   "stages": [
-    { "id": "prepare", "name": "Prepare", "kind": "script", "column": "Prepare",
-      "run": "\"$STATIONS_CONFIG_DIR/scripts/prepare.sh\"",
-      "timeout": "15m",
-      "transitions": [ { "when": "outcome == 'succeeded'", "to": "reproduce" } ],
-      "onError": "needs-you" },
     { "id": "reproduce", "name": "Reproduce", "kind": "agent", "column": "Reproduce",
       "skills": ["a11y-bug-fix:reproduce"],
-      "timeout": "30m",
+      "timeout": "45m",
       "settings": { "allowedTools": [
         "Skill", "Read", "Write", "Edit", "Grep", "Glob",
         "Bash(git:*)", "Bash(gh issue view:*)", "Bash(pnpm:*)", "Bash(npm:*)", "Bash(yarn:*)",
+        "Bash($STATIONS_CONFIG_DIR/scripts/prepare.sh:*)",
         "WebFetch(domain:dequeuniversity.com)", "WebFetch(domain:www.w3.org)"
       ] },
       "transitions": [

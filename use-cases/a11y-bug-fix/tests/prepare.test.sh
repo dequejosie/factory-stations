@@ -20,8 +20,10 @@ FAKE
 done
 
 run_prepare() {
+  rm -rf "$work/calls" "$work/result.json"
+  mkdir "$work/calls"
   FAKE_CALL_DIR="$work/calls" PATH="$work/bin:$PATH" STATIONS_RESULT_FILE="$work/result.json" \
-    "$here/scripts/prepare.sh"
+    "$here/scripts/prepare.sh" "$@"
 }
 
 assert_install() {
@@ -30,20 +32,31 @@ assert_install() {
   grep -qx -- "$flag" "$work/calls/$manager" || fail "$manager was not run with $flag"
 }
 
-mkdir "$work/calls"
+assert_not_run() { [ ! -e "$work/calls/$1" ] || fail "$1 ran but $2"; }
+assert_no_result() { [ ! -e "$work/result.json" ] || fail "$1 must not write a result"; }
+
 export STATIONS_REPO_PATH_PNPM_REPO="$work/pnpm-repo" STATIONS_REPO_PATH_NPM_REPO="$work/npm-repo" \
   STATIONS_REPO_PATH_YARN_REPO="$work/yarn-repo"
 run_prepare
 assert_install pnpm pnpm-repo --frozen-lockfile
 assert_install npm npm-repo ci
 assert_install yarn yarn-repo --frozen-lockfile
-[ "$(jq -r .outcome "$work/result.json")" = "succeeded" ] || fail "no succeeded result after a good install"
+assert_no_result "a good install"
 
-rm -f "$work/result.json"
-if FAKE_EXIT=1 run_prepare; then fail "a failed install must fail the script"; fi
-[ ! -e "$work/result.json" ] || fail "a failed install must not write a result"
+run_prepare "$work/npm-repo" || fail "an install in a folder given as an argument must succeed"
+assert_install npm npm-repo ci
+assert_not_run pnpm "only the folder given as an argument should be installed"
+assert_not_run yarn "only the folder given as an argument should be installed"
+assert_no_result "an install in a folder given as an argument"
+
+# The subshell keeps FAKE_EXIT from outliving this case: sh keeps an assignment made before a function call.
+if (FAKE_EXIT=1 run_prepare); then fail "a failed install must fail the script"; fi
+assert_no_result "a failed install"
 
 unset STATIONS_REPO_PATH_PNPM_REPO STATIONS_REPO_PATH_NPM_REPO STATIONS_REPO_PATH_YARN_REPO
+run_prepare "$work/yarn-repo" || fail "a folder argument must work without any STATIONS_REPO_PATH_* variable"
+assert_install yarn yarn-repo --frozen-lockfile
+
 export STATIONS_REPO_PATH_BARE_REPO="$work/bare-repo"
 if run_prepare 2>/dev/null; then fail "a repo with no lockfile must fail, not be skipped silently"; fi
 

@@ -9,8 +9,10 @@ Your ticket id is `<owner>/<repo>#<number>`. The repo is checked out on the tick
 
 You do not fix anything. You show that the bug exists, with a test that fails because of it. When the cause is unclear, you first narrow it down with a throwaway fixture. A person checks your work before any fix is written.
 
-## 1. Read before you write
+## 1. Install, then read before you write
 
+- Install the dependencies before anything else. For each repo path the prompt lists, run `<scripts folder>/prepare.sh <repo path>`. The last line of the prompt names the scripts folder. You may run the script only by that full path.
+- If an install fails, stop. Report `unclear`, with the error in the `reason`.
 - Read the issue: `gh issue view <number> --repo <owner>/<repo>`.
 - Read the repo's `AGENTS.md` and `CLAUDE.md` and follow them.
 - This may be a second try. If `evidence/reproduction-check.txt` is in the ticket folder, a script rejected your last try, and the file says why. Read it first.
@@ -63,6 +65,12 @@ Run: pnpm run test:file <path of the test file, from the repo root>
 
   A script reruns the test from the `Run:` line. It accepts only `pnpm run test:file` and one path, nothing else. That command is the `testCommand` of the check-reproduction stage in `stations.json`. The path must be a test file your commit adds or changes. For an end-to-end test, write `Level: e2e` and the command you used. The script cannot run those yet, so a person judges them.
 
+Before you go on, check your work once more, from the repo root. If a check fails, fix the test and run the check again.
+
+- Run the command on your `Run:` line, exactly as written. It must fail on an assertion.
+- `git log --oneline origin/HEAD..HEAD` must show exactly one `test(repro):` commit.
+- `git diff --name-only origin/HEAD...HEAD` must list only test files. Use three dots. `origin/HEAD` may have moved on since your branch started, and three dots compare from where it started.
+
 ## 6. Find out if it is a regression
 
 A regression is a bug that used to work. An existing bug never worked. The person who fixes it needs to know which one it is.
@@ -72,10 +80,10 @@ Do not guess a version to test. Find the lines that cause the bug, and test the 
 - From the failure, name the lines that cause the bug. Run `git blame` on them, or `git log -L <start>,<end>:<file>` to see every change to them.
 - Take the commit that last changed those lines. Test its parent, the commit just before it.
 - Make a separate worktree for that commit, in the ticket folder: `git worktree add <folder> <commit>`. Never check out another commit in the ticket's branch.
-- A new worktree has no dependencies. Install them with the repo's package manager, for example `pnpm -C <folder> install --frozen-lockfile`.
-- Bring your test file into the worktree with `git -C <folder> checkout <ticket branch> -- <test file>`. Then run it there: `pnpm -C <folder> run test:file <test file>`. You may run only `git`, `gh issue view` and the package manager, so do not use `cp`.
+- A new worktree has no dependencies. Run `<scripts folder>/prepare.sh <folder>`.
+- Bring your test file into the worktree with `git -C <folder> checkout <ticket branch> -- <test file>`. Then run it there: `pnpm -C <folder> run test:file <test file>`. You may run only `git`, `gh issue view`, the package manager and `prepare.sh`, so do not use `cp`.
 - A test that cannot run is not a test that fails. A failed install, `Cannot find module` or a `SyntaxError` means the old code could not be tested. Only a failed assertion counts as a failure.
-- To move the worktree to another commit, drop your test file with `git -C <folder> reset --hard`, then run `git -C <folder> checkout <commit>`. Bring the test file in again, and install again.
+- To move the worktree to another commit, drop your test file with `git -C <folder> reset --hard`, then run `git -C <folder> checkout <commit>`. Bring the test file in again, and run `<scripts folder>/prepare.sh <folder>` again.
 - If the test passes on the parent, it is a regression. Check that it fails on the change itself. Name that commit. If its message names a pull request, such as `(#123)`, name that too. You cannot look pull requests up.
 - If the test fails on the parent too, the change did not cause the bug. Go back one change at a time through `git log -L`. Stop after three steps.
 - If the test fails before every change to those lines, or the lines never changed since they were added, it is an existing bug.
@@ -90,7 +98,7 @@ Write the result file the prompt names, with the fields it lists. The `outcome` 
 
 - `reproduced`: the test fails because of the bug.
 - `not-reproduced`: you followed the issue and the bug is not there. Say what you tried.
-- `unclear`: the issue lacks something you cannot work out. Say what is missing.
+- `unclear`: the issue lacks something you cannot work out, or an install in step 1 failed. Say what is missing, or give the install error.
 - `needs-screen-reader`: the bug can only be shown by what a screen reader says (the screen reader level).
 
 Write the `reason` as plain lines, one short line for each item. Leave out a line that does not apply.
