@@ -101,20 +101,24 @@ func (f *Folders) nameFor(ticketID string) (string, error) {
 
 // PathOf fails for every id that Prepare refuses, so a caller never shows a folder that cannot exist.
 func (f *Folders) PathOf(ticketID string) (string, error) {
-	name, err := f.nameFor(ticketID)
+	_, path, err := f.nameAndPath(ticketID)
+	return path, err
+}
+
+func (f *Folders) nameAndPath(ticketID string) (name, path string, err error) {
+	name, err = f.nameFor(ticketID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return filepath.Join(f.workRoot, name), nil
+	return name, filepath.Join(f.workRoot, name), nil
 }
 
 // Prepare makes the ticket's folder, or finishes or reuses one made before.
 func (f *Folders) Prepare(ticketID string) (Folder, error) {
-	folderPath, err := f.PathOf(ticketID)
+	branch, folderPath, err := f.nameAndPath(ticketID)
 	if err != nil {
 		return Folder{}, err
 	}
-	branch := filepath.Base(folderPath)
 	f.gitLock.Lock()
 	defer f.gitLock.Unlock()
 
@@ -158,11 +162,10 @@ func (f *Folders) addWorktree(repo, branch, checkout string) error {
 // changes and a branch with commits that are not pushed, and says so in its error. A later call
 // finishes the job once they are fixed.
 func (f *Folders) CleanUp(ticketID string) error {
-	folderPath, err := f.PathOf(ticketID)
+	branch, folderPath, err := f.nameAndPath(ticketID)
 	if err != nil {
 		return err
 	}
-	branch := filepath.Base(folderPath)
 	// The folder is removed last, so without it there is nothing left to clean up.
 	if !isDir(folderPath) {
 		return nil
