@@ -16,7 +16,6 @@
     },
     {
       "id": "T-2",
-      "stage": "",
       "column": "Working",
       "status": "stuck",
       "reason": "no stage uses column \"Working\""
