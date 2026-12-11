@@ -32,7 +32,7 @@ Issues found while walking through the code for slices 1-5. Crossed-out items ar
 - **Banned-words check is not built.** The boundary section asks for a CI check on use-case names. No slice includes it.
 
 - **A first stage with no id causes noisy errors.** The reachability check starts from that id, finds nothing, and reports every other stage as unreachable.
-- **A stage with a duplicate id skips the column check.** Its column clash shows up only after the id is fixed.
+- **A stage with a duplicate id skips the name check.** Its name clash shows up only after the id is fixed. (Slice 6d replaced the column check with a name check.)
 
 
 ## Ideas

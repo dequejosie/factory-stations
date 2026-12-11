@@ -5,7 +5,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 
 ## Where things stand
 
-**Done** means the code is built with its tests and `go test ./...` passes (last run 2026-12-10). **Not started** means the slice is only a plan: there is no code for it yet.
+**Done** means the code is built with its tests and `go test ./...` passes (last run 2026-12-11). **Not started** means the slice is only a plan: there is no code for it yet.
 
 | Slice | What | Status |
 |---|---|---|
@@ -19,7 +19,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 6 | GitHub board | done, and checked by hand |
 | 6b | history file records the config and each decision | done |
 | 6c | an attempt limit the engine applies | done |
-| 6d | one shared board for several factories: a Stage field and a Factory field | not started, draft |
+| 6d | one shared board for several factories: a Stage field and a Factory field | done, not checked by hand yet |
 | 7 | a time limit for stage commands | done |
 | 8 | the agent stage | done, and checked by hand |
 | 8b | a working folder per ticket | done, and checked by hand with Claude Code |
@@ -39,8 +39,9 @@ Each word has one meaning. If a doc or test needs a second meaning, pick a new w
 - **Stage:** one step of a factory, with a name, a kind and rules. Say "stage", never "station". "Stations" is only the project's name.
 - **Kind:** what a stage does. `agent` runs an AI with skills. `script` runs a command. `human` waits for a person. `done` means the ticket is finished.
 - **Ticket:** one piece of work that moves through the stages.
-- **Board and column:** the board is where tickets are tracked. A column is a ticket's status on the board. Today each stage has exactly one column, and the engine finds a ticket's stage from it. Slice 6d changes this: stages may share a column, and the engine reads the ticket's stage from the board's Stage field.
+- **Board and column:** the board is where tickets are tracked. A column is a ticket's status on the board. Stages may share a column. The engine reads a ticket's stage from the board's Stage field. A ticket with no stage is placed by its column (slice 6d).
 - **Factory name:** the optional `factory` in a config. It marks which tickets belong to this factory when several factories share one board (slice 6d).
+- **Intake column:** the column where a person puts a new ticket for a factory. A ticket there with no stage enters the first stage.
 - **Source:** a command that lists new tickets. New tickets enter at the first stage in the list.
 - **Outcome:** the word a stage reports when it ends, such as `succeeded`, `failed` or `approved`. Only the stage's own transitions read it.
 - **Transition:** a rule with a condition (`when`) and a target stage (`to`). The first condition that is true wins.
@@ -130,14 +131,15 @@ factory-stations/
 Stage properties: `id`, `name`, `kind` (agent | script | human | done), `column`, `skills`,
 `run` (script command), `maxAttempts`, `timeout`, `lane`, `entry` ("manual" or empty), `transitions`
 (ordered list of `when` + `to`), `onError`, `onTimeout`, `trigger`, `settings`. The first stage in the list is where new tickets enter.
+Every stage needs a `name`, and no two stages may share one, because the board's Stage field shows it. Stages may share a `column`.
 
 Top-level properties, all optional:
 - `agentCommand`: the shell command an `agent` stage runs (slice 8).
 - `repos`: repo names, such as `["web-app", "api"]`. With `repos`, each ticket gets a ticket folder (slice 8b).
 - `reposDir`: the folder that holds one clone of each repo, named after the repo. Needed with `repos`.
 - `workRoot`: the folder that holds the ticket folders. Needed with `repos`. Keep it outside every clone.
-- `factory`: this factory's name, for a board that several factories share (slice 6d, planned).
-- `intakeColumn`: the column where a person puts a ticket for this factory to pick up (slice 6d, planned). Without it, the first stage's column is used.
+- `factory`: this factory's name, for a board that several factories share (slice 6d). It may use only letters, digits, `-` and `_`, because it goes into file names. With it, the engine skips every ticket whose `factory` is different or empty.
+- `intakeColumn`: the column where a person puts a ticket for this factory to pick up (slice 6d). Without it, the first stage's column is used.
 
 `reposDir` and `workRoot` may start with `~/` for the home folder.
 
@@ -166,7 +168,7 @@ Write these tests first, watch them fail, then make them pass:
 7. A stage with `entry: "manual"` that an agent or script stage transitions to -> error.
 8. `kind: agent` without `skills`, or `kind: script` without `run` -> error.
 9. A `when` that does not parse -> error naming the stage and transition.
-10. Two stages with the same `column` -> error.
+10. ~~Two stages with the same `column` -> error.~~ Replaced in slice 6d: a stage with no `name`, or two stages with the same `name` -> error.
 
 Finished when: `go test ./internal/config` passes and `stations validate <file>` prints
 `ok` (exit 0) or each error on its own line (exit 1).
@@ -339,7 +341,7 @@ Finished when: `go test ./...` passes, and a copy of the example with a stage th
 
 Decided: the default is 3 (`config.DefaultMaxAttempts`, the one place it is written). It is a constant, not an environment variable, because the limit changes what the engine does and should be the same on every machine. A `defaultMaxAttempts` field in the config can be added when someone needs one.
 
-## Slice 6d - one shared board for several factories  (Claude writes, you review)  [not started, draft]
+## Slice 6d - one shared board for several factories  (Claude writes, you review)  [done, not checked by hand yet]
 
 Principles: 1 (the `Board` interface stays the only door to a board), 2 (column names live only in the config, and the rule for state file names is written once), 3 (finding a ticket's stage and filtering by factory are each one small piece), 4 (every change adds a field and old configs and boards keep working).
 
@@ -372,6 +374,8 @@ Today a ticket's column is its stage, so each factory needs its own columns. A t
 
 Finished when: `go test ./...` passes. Then check by hand on a throwaway GitHub project: `init`, then a ticket with the factory set, put in the intake column, moves to the shared working column and shows its stage in the Stage field. A second factory's ticket on the same project is left alone.
 
+`go test ./...` passes. The hand check on a throwaway GitHub project has not been done yet. It must confirm two things the fake GitHub cannot: `init` can create a single-select field with its options in one request, and a project read works when the Stage or Factory field is missing.
+
 Then, as a follow-up outside the engine, edit `use-cases/a11y-bug-fix/stations.json` to use the team's columns, its `factory` and its `intakeColumn`. That edit belongs to the use case, so it is not part of this slice.
 
 Decided so far (each can change later):
@@ -385,6 +389,15 @@ Found while checking the plan against the code:
 - `name` was never required, yet the Stage field shows it. Item 3 now requires it.
 - GitHub `init` can only add options to a field that exists. Item 8 now says when it creates the fields.
 - `workdir.New` is given every ticket id on the board for its collision check. With several factories on one board it should get only this factory's tickets, so the engine's factory filter is exposed for `ticketFolders` to use.
+
+Decided while building (each can change later):
+- The engine gets the factory name and the intake column as one `engine.Scope`, through `WorkIn`. `Scope.Owns` is the factory filter. One function finds the stage of each owned ticket, and `Dispatch` and `Plan` both call it.
+- A decision carries the target column. The printed line ends with it, for example `T-1: fix -> check (outcome "succeeded") in column "Working"`. The event log has a new `to` field with the target stage's id, next to `stage` (where the ticket came from) and `column`.
+- A ticket with no stage in a column that no stage uses still says `no stage uses column "X"`. In a column that several stages use, it says the ticket has no stage and names the column. The dry run shows the same reason.
+- The saved state of a factory is `<base>.<factory>`, for example `github-acme-4.bug-fix.history.json`. A dot cannot appear in a GitHub owner or a factory name. A board file can still be named anything, so a board file called `board.bug-fix.json` with no factory shares state with `board.json` and factory `bug-fix`.
+- `init` adds a Status option for `intakeColumn` too, because a person puts tickets there. It lists a shared column once.
+- The Stage and Factory fields are read as single-select fields only, because `init` makes them that way. `Outcome` still accepts text too.
+- With `factory` set, a GitHub project with no Factory field gives every ticket an empty factory. The engine then skips them all and prints `nothing to do`. Run `stations init` first.
 
 Not decided: a ticket that a person drags to another column by hand keeps its old Stage value, and the engine trusts the Stage over the column. A person who drags a finished ticket to the final column must also clear the Stage, or the stage runs again. A later slice could compare the two and stop.
 
