@@ -239,8 +239,8 @@ func TestTwoFactoriesOnOneProjectKeepTheirOwnHistoryAndLock(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dataFolder, "github-acme-4.podcast.history.json")); err != nil {
 		t.Errorf("no history file named after the podcast factory: %v", err)
 	}
-	if blogCode != 1 || !strings.Contains(blogErr, "another dispatch is running") {
-		t.Errorf("blog factory: exit code = %d, stderr = %q, want 1 because its own lock is held", blogCode, blogErr)
+	if blogCode != 3 || !strings.Contains(blogErr, "another dispatch is running") {
+		t.Errorf("blog factory: exit code = %d, stderr = %q, want 3 because its own lock is held", blogCode, blogErr)
 	}
 	if _, err := os.Stat(filepath.Join(dataFolder, "github-acme-4.history.json")); err == nil {
 		t.Error("a factory with a name wrote the history file of a factory without one")

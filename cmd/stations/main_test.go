@@ -292,8 +292,8 @@ func TestDispatchRefusesToRunWhileAnotherRunHoldsTheLock(t *testing.T) {
 
 	code, stdout, stderr := runCommand("dispatch", configPath, boardPath)
 
-	if code != 1 {
-		t.Errorf("exit code = %d, want 1", code)
+	if code != 3 {
+		t.Errorf("exit code = %d, want 3", code)
 	}
 	if !strings.Contains(stderr, "another dispatch is running") {
 		t.Errorf("stderr = %q, want it to say another dispatch is running", stderr)
@@ -376,8 +376,8 @@ func TestDispatchRefusesAChangedConfigAndChangesNothing(t *testing.T) {
 
 	code, _, stderr := runCommand("dispatch", configPath, boardPath)
 
-	if code != 1 || !strings.Contains(stderr, "config changed") || !strings.Contains(stderr, "--accept-config") {
-		t.Errorf("exit code = %d, stderr = %q, want 1 and a message about the changed config", code, stderr)
+	if code != 4 || !strings.Contains(stderr, "config changed") || !strings.Contains(stderr, "--accept-config") {
+		t.Errorf("exit code = %d, stderr = %q, want 4 and a message about the changed config", code, stderr)
 	}
 	if got := columnsOnBoard(t, boardPath)["post-1"]; got != columnsBefore["post-1"] {
 		t.Errorf("post-1 moved to %q although the run was refused", got)
