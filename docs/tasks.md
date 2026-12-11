@@ -347,16 +347,16 @@ Today a ticket's column is its stage, so each factory needs its own columns. A t
 
 1. A ticket gets two more board fields, `stage` and `factory`. Both are empty on a board that does not use them.
 2. A config may set `factory` (a name of letters, digits, `-` and `_`, because it goes into file names) and `intakeColumn`. Both are part of `config.Fingerprint`, and an unset field leaves the hash as it was.
-3. Stages may share a column. This replaces test 10 of slice 1. `validate` instead requires every stage `name` to be different, because the Stage field shows names.
+3. Stages may share a column. This replaces test 10 of slice 1: delete `testdata/invalid/duplicate-column.json` and its row. `validate` instead requires every stage to have a `name` and every `name` to be different, because the Stage field shows names. (Today `name` is not checked at all. Every shipped config already sets it.)
 4. The engine finds a ticket's stage in this order:
    1. The ticket has a `stage`: use that stage. A name no stage has is a decision that says so, and nothing runs.
    2. No `stage`, and the ticket is in the intake column: it enters the first stage.
    3. No `stage`, and exactly one stage uses the ticket's column: use it. This keeps a board that has only columns working as it does today.
    4. Otherwise nothing runs, and the decision says the ticket has no stage and which column it is in.
 5. When the config sets `factory`, the engine skips every ticket whose `factory` is different or empty, and prints no line for it. Without `factory` the engine takes every ticket, as today.
-6. `Board.Move` takes the stage and the column. It sets both and clears the outcome. The printed line and the event log name the stage and the column.
+6. `Board.Move` takes the stage name and the column. It sets both and clears the outcome. The printed line and the event log name the stage and the column. The engine learns `factory` and `intakeColumn` through one setter, like `CleanUpWith`, so `engine.New` keeps its signature. `Plan` (the dry run) must use the same lookup and the same factory filter as `Dispatch`, so both call one function.
 7. A file board reads and saves `stage` and `factory` on each ticket.
-8. A GitHub board reads two more project fields, `Stage` and `Factory`, and `Move` sets `Status` and `Stage` together. `stations init` adds what is missing: a Status option for each column, a `Stage` option for each stage name, a `Factory` option for the factory name, and the `Outcome` field. It still never removes or renames anything.
+8. A GitHub board reads two more project fields, `Stage` and `Factory`, and `Move` sets `Status` and `Stage` together. A project with no `Stage` field still works: `Move` then sets `Status` only. A project that has the field but no option for the stage is an error that says to run `stations init`. `stations init` adds what is missing: a Status option for each column, the `Outcome` field, and, when the config uses them, the `Stage` field with an option for each stage name and the `Factory` field with an option for the factory name. The config uses the Stage field when it sets `factory` or when two stages share a column; that rule is written once, in `config`. A config that uses neither adds nothing new, so old projects and old tests are unchanged. `init` still never removes or renames anything.
 9. The saved state of a factory (counts, lock, event log) is named after the board and the factory, so two factories on one board do not share a lock or overwrite each other's counts. The one function that gives the base path adds the factory name. With no `factory` the path is as it is today.
 10. Tests, each written first:
     - Two stages that share a column pass `validate`. Two stages with the same name fail, naming both.
@@ -379,6 +379,14 @@ Decided so far (each can change later):
 - Stages where a person acts get no column of their own. They stay in the shared working column, and a saved board view filtered on those stages shows what waits for a person.
 - A ticket whose last stage is a `done` stage may stay in a working column, so the finished column only ever means the work is really finished. The `done` kind still triggers the cleanup of slice 8b.
 - [ticket-status-design.md](ticket-status-design.md) works out status from the column. After this slice it must read the stage. That is a follow-up for slice 12a.
+
+Found while checking the plan against the code:
+- `Plan` (the dry run) also looked a stage up by column, and the plan did not say so. Item 6 now does.
+- `name` was never required, yet the Stage field shows it. Item 3 now requires it.
+- GitHub `init` can only add options to a field that exists. Item 8 now says when it creates the fields.
+- `workdir.New` is given every ticket id on the board for its collision check. With several factories on one board it should get only this factory's tickets, so the engine's factory filter is exposed for `ticketFolders` to use.
+
+Not decided: a ticket that a person drags to another column by hand keeps its old Stage value, and the engine trusts the Stage over the column. A person who drags a finished ticket to the final column must also clear the Stage, or the stage runs again. A later slice could compare the two and stop.
 
 Not decided: the Stage field holds stage names, so renaming a stage in the config leaves old tickets with a name no stage has. The decision then says so. Whether `init` should offer to fix it is left for later.
 
