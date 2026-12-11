@@ -27,6 +27,8 @@ const (
 	exitOK            = 0
 	exitInvalid       = 1
 	exitUsageError    = 2
+	exitLockHeld      = 3
+	exitConfigChanged = 4
 	configChangedNote = "config changed since the last run"
 	usage             = `usage: stations validate <config-file>
        stations graph <config-file>
@@ -152,9 +154,9 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		var held *lockfile.HeldError
 		if errors.As(err, &held) {
 			fmt.Fprintf(stderr, "another dispatch is running (process %d)\n", held.PID)
-		} else {
-			fmt.Fprintln(stderr, err)
+			return exitLockHeld
 		}
+		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
 	defer lock.Release()
@@ -173,7 +175,7 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 	fingerprint := config.Fingerprint(loaded)
 	if saved.ConfigChanged(fingerprint) && !acceptConfig {
 		fmt.Fprintln(stderr, configChangedNote+"; nothing was run. Check the change, then run again with --accept-config")
-		return exitInvalid
+		return exitConfigChanged
 	}
 
 	configDir, err := filepath.Abs(filepath.Dir(configPath))
