@@ -269,7 +269,6 @@ func initBoard(configPath, boardArg string, dryRun bool, stdout, stderr io.Write
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	stages := loaded.Stages
 	if !strings.HasPrefix(boardArg, githubPrefix) {
 		fmt.Fprintf(stderr, "init only works on a GitHub project: write it as %s\n", githubForm)
 		return exitInvalid
@@ -279,11 +278,7 @@ func initBoard(configPath, boardArg string, dryRun bool, stdout, stderr io.Write
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	columns := make([]string, len(stages))
-	for i, stage := range stages {
-		columns[i] = stage.Column
-	}
-	added, err := githubboard.Init(github, ref, columns, dryRun)
+	added, err := githubboard.Init(github, ref, boardNeeds(loaded), dryRun)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
@@ -299,6 +294,21 @@ func initBoard(configPath, boardArg string, dryRun bool, stdout, stderr io.Write
 		fmt.Fprintln(stdout, "nothing to add")
 	}
 	return exitOK
+}
+
+func boardNeeds(loaded config.Config) githubboard.Needs {
+	needs := githubboard.Needs{Factory: loaded.Factory}
+	if loaded.IntakeColumn != "" {
+		needs.Columns = append(needs.Columns, loaded.IntakeColumn)
+	}
+	usesStageField := loaded.UsesStageField()
+	for _, stage := range loaded.Stages {
+		needs.Columns = append(needs.Columns, stage.Column)
+		if usesStageField {
+			needs.Stages = append(needs.Stages, stage.Name)
+		}
+	}
+	return needs
 }
 
 func historyPathFor(statePath string) string {

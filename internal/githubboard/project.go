@@ -10,6 +10,8 @@ import (
 const (
 	StatusField  = "Status"
 	OutcomeField = "Outcome"
+	StageField   = "Stage"
+	FactoryField = "Factory"
 )
 
 // Ref points at one GitHub project: the user or organization that owns it, and its number.
@@ -49,6 +51,8 @@ type project struct {
 	id             string
 	status         selectField
 	outcomeFieldID string
+	stage          selectField
+	factory        selectField
 	tickets        []board.Ticket
 	itemIDs        map[string]string
 }
@@ -79,6 +83,12 @@ query($owner: String!, $number: Int!, $after: String) {
             }
             outcome: fieldValueByName(name: "Outcome") {
               ... on ProjectV2ItemFieldTextValue { text }
+              ... on ProjectV2ItemFieldSingleSelectValue { name }
+            }
+            stage: fieldValueByName(name: "Stage") {
+              ... on ProjectV2ItemFieldSingleSelectValue { name }
+            }
+            factory: fieldValueByName(name: "Factory") {
               ... on ProjectV2ItemFieldSingleSelectValue { name }
             }
           }
@@ -121,6 +131,8 @@ type pageItem struct {
 	} `json:"content"`
 	Status  *struct{ Name string }       `json:"status"`
 	Outcome *struct{ Text, Name string } `json:"outcome"`
+	Stage   *struct{ Name string }       `json:"stage"`
+	Factory *struct{ Name string }       `json:"factory"`
 }
 
 // ticket returns false for items that are not issues or pull requests, such as draft issues.
@@ -134,6 +146,12 @@ func (i pageItem) ticket() (board.Ticket, bool) {
 	}
 	if i.Outcome != nil {
 		ticket.Outcome = i.Outcome.Text + i.Outcome.Name
+	}
+	if i.Stage != nil {
+		ticket.Stage = i.Stage.Name
+	}
+	if i.Factory != nil {
+		ticket.Factory = i.Factory.Name
 	}
 	return ticket, true
 }
@@ -162,6 +180,10 @@ func loadProject(client Client, ref Ref) (*project, error) {
 					loaded.status = selectField{id: field.ID, options: field.Options}
 				case OutcomeField:
 					loaded.outcomeFieldID = field.ID
+				case StageField:
+					loaded.stage = selectField{id: field.ID, options: field.Options}
+				case FactoryField:
+					loaded.factory = selectField{id: field.ID, options: field.Options}
 				}
 			}
 		}

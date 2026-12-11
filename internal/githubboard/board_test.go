@@ -167,3 +167,75 @@ func TestMoveLoadsTheProjectItselfWhenNobodyListedFirst(t *testing.T) {
 		t.Errorf("got %d mutations, want 1", len(client.Mutations()))
 	}
 }
+
+func sharedBoardFields() string {
+	return githubtest.BothFieldsJSON + "," + githubtest.StageFieldJSON + "," + githubtest.FactoryFieldJSON
+}
+
+func TestTicketsReadTheStageAndTheFactory(t *testing.T) {
+	item := githubtest.Item{ID: "I-1", Number: 7, Status: "Write", Stage: "Fix", Factory: "bug-fix"}.JSON()
+	client := &githubtest.Client{Replies: []string{githubtest.ProjectReply(sharedBoardFields(), item, false, "")}}
+
+	tickets, err := Open(client, testRef).Tickets()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []board.Ticket{{ID: "acme/app#7", Column: "Write", Stage: "Fix", Factory: "bug-fix"}}
+	if !slices.Equal(tickets, want) {
+		t.Errorf("tickets = %+v, want %+v", tickets, want)
+	}
+}
+
+func TestMoveSetsStatusAndStageAndClearsOutcomeInOneRequest(t *testing.T) {
+	item := githubtest.Item{ID: "I-1", Number: 7, Status: "Review", Outcome: "approved", Stage: "Check"}.JSON()
+	client := &githubtest.Client{Replies: []string{githubtest.ProjectReply(sharedBoardFields(), item, false, "")}}
+
+	if err := Open(client, testRef).Move("acme/app#7", "Fix", "Write"); err != nil {
+		t.Fatal(err)
+	}
+
+	mutations := client.Mutations()
+	if len(mutations) != 1 {
+		t.Fatalf("got %d mutations, want 1", len(mutations))
+	}
+	wantVariables := map[string]any{
+		"project": "P-1", "item": "I-1", "statusField": "F-status", "option": "O-write", "outcomeField": "F-outcome",
+		"stageField": "F-stage", "stageOption": "O-fix",
+	}
+	for name, want := range wantVariables {
+		if got := mutations[0].Variables[name]; got != want {
+			t.Errorf("variable %s = %v, want %v", name, got, want)
+		}
+	}
+	if strings.Count(mutations[0].Query, "updateProjectV2ItemFieldValue") != 2 || !strings.Contains(mutations[0].Query, "clearProjectV2ItemFieldValue") {
+		t.Errorf("mutation does not set Status and Stage and clear Outcome: %s", mutations[0].Query)
+	}
+}
+
+func TestMoveSetsOnlyStatusOnAProjectWithNoStageField(t *testing.T) {
+	client := &githubtest.Client{Replies: []string{githubtest.ProjectReply(fieldsJSON(), githubtest.IssueItem("I-1", 7, "Review", ""), false, "")}}
+
+	if err := Open(client, testRef).Move("acme/app#7", "Write", "Write"); err != nil {
+		t.Fatal(err)
+	}
+
+	mutations := client.Mutations()
+	if len(mutations) != 1 || strings.Count(mutations[0].Query, "updateProjectV2ItemFieldValue") != 1 {
+		t.Errorf("mutations = %+v, want one that sets Status only", mutations)
+	}
+}
+
+func TestMoveToAStageWithNoOptionAsksForStationsInit(t *testing.T) {
+	item := githubtest.Item{ID: "I-1", Number: 7, Status: "Review", Stage: "Fix"}.JSON()
+	client := &githubtest.Client{Replies: []string{githubtest.ProjectReply(sharedBoardFields(), item, false, "")}}
+
+	err := Open(client, testRef).Move("acme/app#7", "Polish", "Write")
+
+	if err == nil || !strings.Contains(err.Error(), "stations init") || !strings.Contains(err.Error(), `"Polish"`) {
+		t.Errorf("err = %v, want it to name the stage and say to run stations init", err)
+	}
+	if len(client.Mutations()) != 0 {
+		t.Error("a refused move still sent a change to GitHub")
+	}
+}

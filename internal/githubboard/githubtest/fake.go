@@ -56,6 +56,8 @@ const (
 	StatusFieldJSON  = `{"id":"F-status","name":"Status","options":[{"id":"O-write","name":"Write","color":"GRAY","description":""},{"id":"O-review","name":"Review","color":"BLUE","description":"look at it"}]}`
 	OutcomeFieldJSON = `{"id":"F-outcome","name":"Outcome"}`
 	BothFieldsJSON   = StatusFieldJSON + "," + OutcomeFieldJSON
+	StageFieldJSON   = `{"id":"F-stage","name":"Stage","options":[{"id":"O-fix","name":"Fix","color":"GRAY","description":""}]}`
+	FactoryFieldJSON = `{"id":"F-factory","name":"Factory","options":[{"id":"O-bug-fix","name":"bug-fix","color":"GRAY","description":""}]}`
 )
 
 func ProjectReply(fields, items string, hasNext bool, cursor string) string {
@@ -65,12 +67,24 @@ func ProjectReply(fields, items string, hasNext bool, cursor string) string {
 
 // IssueItem is an issue of acme/app on the project. An empty status or outcome means the field is not set.
 func IssueItem(itemID string, number int, status, outcome string) string {
-	item := `{"id":"` + itemID + `","content":{"__typename":"Issue","number":` + strconv.Itoa(number) + `,"repository":{"nameWithOwner":"acme/app"}}`
-	if status != "" {
-		item += `,"status":{"name":"` + status + `"}`
-	}
-	if outcome != "" {
-		item += `,"outcome":{"text":"` + outcome + `"}`
+	return Item{ID: itemID, Number: number, Status: status, Outcome: outcome}.JSON()
+}
+
+// Item is an issue of acme/app on the project. An empty field value means the field is not set.
+type Item struct {
+	ID                              string
+	Number                          int
+	Status, Outcome, Stage, Factory string
+}
+
+func (i Item) JSON() string {
+	item := `{"id":"` + i.ID + `","content":{"__typename":"Issue","number":` + strconv.Itoa(i.Number) + `,"repository":{"nameWithOwner":"acme/app"}}`
+	for _, value := range []struct{ alias, key, value string }{
+		{"status", "name", i.Status}, {"outcome", "text", i.Outcome}, {"stage", "name", i.Stage}, {"factory", "name", i.Factory},
+	} {
+		if value.value != "" {
+			item += `,"` + value.alias + `":{"` + value.key + `":"` + value.value + `"}`
+		}
 	}
 	return item + `}`
 }

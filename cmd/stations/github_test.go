@@ -178,3 +178,30 @@ func TestInitRefusesAnInvalidConfig(t *testing.T) {
 		t.Errorf("exit code = %d, calls = %d, want 1 and no request to GitHub", code, len(client.Calls))
 	}
 }
+
+func TestInitAddsTheStageAndFactoryFieldsForAFactoryOnASharedBoard(t *testing.T) {
+	configPath, _ := copyOfExampleFactoryOnASharedBoard(t, `{"tickets":[]}`)
+	config, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Dir(configPath), filepath.Base(configPath), strings.Replace(string(config), "{", `{ "intakeColumn": "Ready",`, 1))
+	client := &githubtest.Client{Replies: []string{githubtest.ProjectReply(githubtest.BothFieldsJSON, "", false, "")}}
+
+	code, stdout, stderr := runCommandOnGitHub(client, "init", configPath, "github:acme/4")
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	for _, want := range []string{
+		`added Status option "Ready"`, "added Stage field", `added Stage option "Write"`, `added Stage option "Review"`,
+		`added Stage option "Needs attention"`, `added Stage option "Published"`, "added Factory field", `added Factory option "blog"`,
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout is missing %q:\n%s", want, stdout)
+		}
+	}
+	if strings.Count(stdout, `Status option "Write"`) != 0 {
+		t.Errorf("init added a Status option the project already has:\n%s", stdout)
+	}
+}
