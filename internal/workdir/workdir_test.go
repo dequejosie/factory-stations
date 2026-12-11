@@ -208,6 +208,33 @@ func TestPrepareForSeveralTicketsAtOnceRunsGitOneAtATime(t *testing.T) {
 	}
 }
 
+func TestPathOfIsTheFolderPrepareMakes(t *testing.T) {
+	s := newSetup(t, []string{"app"}, ticket)
+	folder := mustPrepare(t, s.folders, ticket)
+
+	got, err := s.folders.PathOf(ticket)
+
+	if err != nil || got != folder.Path {
+		t.Errorf("PathOf(%s) = %q, %v, want %q", ticket, got, err, folder.Path)
+	}
+}
+
+func TestPathOfRejectsAnIDThatCannotBeMadeSafe(t *testing.T) {
+	s := newSetup(t, nil, "..")
+
+	if got, err := s.folders.PathOf(".."); err == nil {
+		t.Errorf("PathOf(..) = %q, want an error", got)
+	}
+}
+
+func TestPathOfRejectsTwoTicketsOnTheBoardWithTheSameSafeName(t *testing.T) {
+	s := newSetup(t, nil, "owner/repo#12", "owner-repo-12")
+
+	_, err := s.folders.PathOf("owner/repo#12")
+
+	wantErrorNaming(t, err, "owner/repo#12", "owner-repo-12")
+}
+
 func TestCleanUpRemovesTheWorktreesTheBranchesAndTheFolder(t *testing.T) {
 	s := newSetup(t, []string{"app", "web"}, ticket)
 	folder := mustPrepare(t, s.folders, ticket)

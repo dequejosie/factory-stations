@@ -8,7 +8,7 @@ Built so far: Prepare, Reproduce, Check reproduction, Run VoiceOver (a person) a
 ## Parts
 
 - `stations.json`: the stage list.
-- `scripts/`: the stage commands. `agent.sh` is the one agent command and takes each stage's permissions from its `settings`.
+- `scripts/`: the stage commands. `agent.sh` is the one agent command and takes each stage's permissions from its `settings`. In `allowedTools`, it replaces only the exact text `$STATIONS_CONFIG_DIR`, with no braces, by the config folder.
 - `plugin/`: the skills the agent stages use, loaded with `--plugin-dir`.
 - `tests/`: shell tests. Run each one with `sh tests/<name>.test.sh`. `validate.test.sh` needs the `stations` binary, so set `STATIONS` if it is not on the PATH.
 

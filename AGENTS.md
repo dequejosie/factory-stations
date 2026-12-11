@@ -44,8 +44,8 @@ Never commit or push to `main`. Josie reviews and merges every change.
 - Docs use plain words and one idea per sentence. Use each word in "Words used
   in this project" with its one meaning.
 - Keep use-case words out of this repo. See "The boundary" in docs/tasks.md.
-- Commit subjects start with `feat:`, `fix:`, `docs:`, `refactor:`, `test:` or
-  `chore:`.
+- Commit subjects and PR titles start with `feat:`, `fix:`, `docs:`,
+  `refactor:`, `test:` or `chore:`.
 - When a slice is done, update its row in docs/tasks.md. Strike through fixed
   items in docs/review-notes.md.
 
