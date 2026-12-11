@@ -19,12 +19,15 @@ Never commit or push to `main`. Josie reviews and merges every change.
 - Name the branch `<prefix>/<short-name>`. The prefix is a commit prefix, such
   as `feat/add-status-command` or `docs/branch-and-pr-process`.
 - Make the worktree from the main clone with
-  `git worktree add -b <branch> ../factory-stations-worktrees/<short-name> origin/main`.
-  Worktrees live in `~/Deque/factory-stations-worktrees/`, next to the clone.
+  `git fetch origin && git worktree add -b <branch> ../factory-stations-worktrees/<folder> origin/main`.
+  The folder is the branch name with `/` turned into `-`, such as
+  `docs-branch-and-pr-process`. Worktrees live in
+  `~/Deque/factory-stations-worktrees/`, next to the clone.
 - Push the branch with `git push -u origin <branch>`. Then open a pull request
   into `main`.
-- After the pull request is merged, remove the worktree with
-  `git worktree remove <path>`.
+- After the pull request is merged, run `git worktree remove <path>`. Then run
+  `git branch -D <branch>`. Use `-D` because a squash merge makes git think the
+  branch is not merged.
 
 ## Commands
 
