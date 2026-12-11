@@ -662,6 +662,7 @@ Decided while building (each can change later):
 - Item 4: the Monitor tool does wake the session on each line. But a Monitor watch ends after 30 minutes at most and kills what it started, which would stop a dispatch in the middle of a stage. So the session runs `watch.sh` as a background command that appends to a file, and the Monitor tool only runs `tail -F` on that file. The session starts the tail again when it ends. `watch.sh` itself never exits after a change.
 - Each line `watch.sh` prints is one JSON object with an `event` field: `changed`, `skipped`, `error` or `config-changed`.
 - `--accept-config` is passed to `watch.sh`, which uses it for the first round only.
+- Engine gap: `dispatch` handles no signals. When `watch.sh` stops it, TERM ends the dispatch, but the stage command it started goes on running in its own process group and its result is lost. The next dispatch runs that stage again. A later slice could make `dispatch` stop its stage command on TERM.
 
 ### 12e - `stations decide [--wait <duration>] [--by <name>] <config> <board> <ticket> <outcome>`
 
