@@ -33,13 +33,22 @@ func Acquire(path string) (*Lock, error) {
 		if !errors.Is(err, fs.ErrExist) {
 			return nil, err
 		}
-		if owner, readable := readOwner(path); readable && isRunning(owner) {
+		if owner, held := LiveOwner(path); held {
 			return nil, &HeldError{PID: owner}
 		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
 	}
+}
+
+// LiveOwner only reads, so a caller that takes no lock can still tell whether another process holds it.
+func LiveOwner(path string) (pid int, held bool) {
+	owner, readable := readOwner(path)
+	if !readable || !isRunning(owner) {
+		return 0, false
+	}
+	return owner, true
 }
 
 // Release leaves the file alone when another process has taken the lock over.
