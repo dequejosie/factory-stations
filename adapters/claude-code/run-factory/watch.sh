@@ -1,6 +1,7 @@
 #!/bin/sh
 # Repeats `stations dispatch` and prints one JSON line per event on stdout.
-# It prints nothing while nothing changes, so a session that reads each line wakes only when there is news.
+# It prints a line only for a changed snapshot, a skipped round, an error or a config change,
+# so a session that reads each line wakes only when there is news.
 set -eu
 
 usage='usage: watch.sh [--accept-config] <config> <board> [--every <duration>]
