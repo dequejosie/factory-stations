@@ -55,25 +55,27 @@ func runWith(args []string, stdout, stderr io.Writer, github githubboard.Client)
 	if len(args) == 2 && args[0] == "graph" {
 		return drawGraph(args[1], stdout, stderr)
 	}
-	if len(args) == 3 && args[0] == "status" {
-		return status(args[1], args[2], stdout, stderr, github)
-	}
-	if len(args) == 4 && args[0] == "status" && args[1] == "--json" {
-		return statusJSON(args[2], args[3], stdout, stderr, github)
-	}
-	if len(args) > 0 && (args[0] == "dispatch" || args[0] == "init") {
-		command, dryRun, acceptConfig, operands := args[0], false, false, args[1:]
+	if len(args) > 0 && (args[0] == "dispatch" || args[0] == "init" || args[0] == "status") {
+		command, dryRun, acceptConfig, asJSON, operands := args[0], false, false, false, args[1:]
 		for len(operands) > 0 {
-			if operands[0] == "--dry-run" {
+			if operands[0] == "--dry-run" && command != "status" {
 				dryRun = true
 			} else if operands[0] == "--accept-config" && command == "dispatch" {
 				acceptConfig = true
+			} else if operands[0] == "--json" && command == "status" {
+				asJSON = true
 			} else {
 				break
 			}
 			operands = operands[1:]
 		}
 		if len(operands) == 2 {
+			if command == "status" && asJSON {
+				return statusJSON(operands[0], operands[1], stdout, stderr, github)
+			}
+			if command == "status" {
+				return status(operands[0], operands[1], stdout, stderr, github)
+			}
 			if command == "init" {
 				return initBoard(operands[0], operands[1], dryRun, stdout, stderr, github)
 			}

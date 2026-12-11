@@ -1017,3 +1017,11 @@ func TestStatusJSONGivesNoFolderToTwoTicketsThatGiveTheSameName(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusJSONWithoutABoardPrintsUsage(t *testing.T) {
+	code, _, stderr := runCommand("status", "--json", "../../examples/three-stage.json")
+
+	if code != 2 || !strings.Contains(stderr, "stations status [--json] <config-file>") {
+		t.Errorf("exit code = %d, stderr = %q, want 2 and a usage line for status", code, stderr)
+	}
+}
