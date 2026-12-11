@@ -10,6 +10,22 @@ Then read [docs/tasks.md](docs/tasks.md). Its table says which slices are done.
 It also defines the words we use, the package layout, the config format and the
 variables a stage command gets.
 
+## Branches and pull requests
+
+Never commit or push to `main`. Josie reviews and merges every change.
+
+- Give each task its own branch and its own git worktree (a second checkout
+  of the repo on its own branch). Do the task only in that worktree.
+- Name the branch `<prefix>/<short-name>`. The prefix is a commit prefix, such
+  as `feat/add-status-command` or `docs/branch-and-pr-process`.
+- Make the worktree from the main clone with
+  `git worktree add -b <branch> ../factory-stations-worktrees/<short-name> origin/main`.
+  Worktrees live in `~/Deque/factory-stations-worktrees/`, next to the clone.
+- Push the branch with `git push -u origin <branch>`. Then open a pull request
+  into `main`.
+- After the pull request is merged, remove the worktree with
+  `git worktree remove <path>`.
+
 ## Commands
 
 - Build: `go build ./...`. The binary: `go build -o stations ./cmd/stations`.
