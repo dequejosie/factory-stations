@@ -55,4 +55,7 @@ dispatch_once Reproduce not-reproduced
 agent_ran "a ticket in Reproduce"
 expect_column "Needs you" "Reproduce with not-reproduced"
 
+dispatch_once Reproduce needs-screen-reader
+expect_column "Confirm" "Reproduce with needs-screen-reader"
+
 [ "$failures" -eq 0 ] && echo "ok" || exit 1
