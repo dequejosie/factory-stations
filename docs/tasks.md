@@ -23,10 +23,6 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 7 | a time limit for stage commands | done |
 | 8 | the agent stage | done, and checked by hand |
 | 8b | a working folder per ticket | done, and checked by hand with Claude Code |
-| 9a | lanes | not started |
-| 9b | budget and hours | not started |
-| 10 | install, release and CI | not started |
-| 11 | port the first use case | not started |
 | 12a | `stations status` | not started |
 | 12c | `stations status --json` | not started |
 | 12f | the orchestrator skill: repeat `dispatch` and report | not started |
@@ -34,6 +30,46 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 12b | stage trail and attempt history | not started |
 | 12g | helper sessions for tickets that need a person | not started |
 | 12d | the Herdr pane | not started, draft |
+| 9a | lanes | not started |
+| 9b | budget and hours | not started |
+| 10 | install, release and CI | not started |
+| 11 | port the first use case | not started |
+
+Slices that are not started are listed in build order.
+
+## Path to the first orchestrator run
+
+Goal: run the factory in `use-cases/a11y-bug-fix/` from the orchestrator, in a terminal tab. This needs 12a, 12c and 12f only. The rest of slice 12, and slices 9a, 9b, 10 and 11, come after.
+
+Main path. Steps 1-3 each edit `cmd/stations/main.go`, so they run one after the other. Steps 4 and 5 are runs that need the steps before them.
+
+| Order | Task | Depends on |
+|---|---|---|
+| 1 | 12f item 1 and the Go tests of item 6: `dispatch` exit codes 3 and 4 | nothing |
+| 2 | 12a: `stations status` | 1, because both edit `main.go` |
+| 3 | 12c: `stations status --json` | 2, and `workdir.PathOf` below |
+| 4 | 12f hand check: `/run-factory` on a copy of the example | 3, and the `run-factory` adapter below |
+| 5 | The first real run of the a11y factory with `/run-factory` | 4, and a11y plan step 4 |
+
+Side tasks. Each one touches its own files, so it can run beside the main path:
+
+| Task | Files | Depends on |
+|---|---|---|
+| 12f items 2-5 and the shell tests of item 6: the `run-factory` skill and `watch.sh` | `adapters/claude-code/run-factory/` | only the exit codes and snapshot as 12f describes them; its tests use a fake `stations` |
+| 12c item 3, the `workdir` half: `PathOf`, used by `Prepare` and `CleanUp` | `internal/workdir/` | nothing |
+| a11y plan steps 1 and 2 | `use-cases/a11y-bug-fix/tests/flow.test.sh`, `stations.json` | nothing |
+| a11y plan step 3 | `use-cases/a11y-bug-fix/scripts/agent.sh`, `tests/agent.test.sh` | nothing |
+| The banned-words check of slice 10 item 3 (optional) | `scripts/` | nothing |
+
+The a11y plan is [plan-fewer-stages.md](../use-cases/a11y-bug-fix/docs/plan-fewer-stages.md). Its step 4 comes after steps 1-3, and step 5 after step 4, because they edit the same files. Steps 5 and 6 and the docs part of 7 are not needed for the first run. The first run does step 7's hand check without the points that steps 5 and 6 add. It confirms that the install runs inside Reproduce, that the ticket reaches Confirm in 2 passes, that the event log shows the moves, and how long Reproduce takes against its 45m `timeout`.
+
+Only the coordinating session edits this file, so parallel branches do not conflict here.
+
+Assumed for this order. If one is wrong, the order changes:
+- The first real run uses a board file. A shared GitHub board adds the hand check of 6d, and moving the a11y config onto the shared columns after a11y plan step 4. Step 4 is the plan's last stage change, so the shared columns then fit the final stage list.
+- A person sets an outcome by editing the board file or the GitHub Outcome field. `stations decide` (12e) and helper sessions (12g) come after the first run.
+- There is no daily spend limit for the first run. The stage `timeout` and the attempt limit of 3 bound the cost. A daily limit would put 9b on the path.
+- The first real ticket waits for a11y plan steps 1-4. Changing stages after real tickets exist means fixing the board and running `--accept-config`.
 
 ## Words used in this project
 
@@ -608,7 +644,7 @@ Principles: 1 (a screen or a session can be replaced without touching the engine
 
 The design is in [ticket-status-design.md](ticket-status-design.md). Read "Where the engine stops" there first. The engine gets two commands, `status` and `decide`. Everything that repeats, reports or opens a session is an adapter in `adapters/`.
 
-Built in this order. Each part ends with something you can run and starts with a failing test.
+Built in this order. Each part ends with something you can run and starts with a failing test. One exception: 12f item 1, the exit codes, is built first, before 12a. See "Path to the first orchestrator run".
 
 ### 12a - `stations status <config> <board>`
 

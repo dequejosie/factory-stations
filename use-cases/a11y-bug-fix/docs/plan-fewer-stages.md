@@ -129,7 +129,7 @@ Do this before the next real dispatch. Until then, the real board must not be di
 
 ## Order with slice 6d
 
-Do this before the planned follow-up that moves this config onto the team's shared columns, with `factory` and `intakeColumn`. There are fewer stages to map onto those columns.
+Do steps 2 and 4 before the planned follow-up that moves this config onto the team's shared columns, with `factory` and `intakeColumn`. They are the plan's only stage changes, so fewer stages are left to map onto those columns.
 
 ## Not in this plan
 
