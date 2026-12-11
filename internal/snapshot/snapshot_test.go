@@ -50,3 +50,18 @@ func TestWriteSaysIdleAndListsNoTicketsAsAnEmptyList(t *testing.T) {
 		t.Errorf("snapshot = %+v, want an idle factory and an empty ticket list", got)
 	}
 }
+
+// A GitHub item with no Status has an empty column, and the design says a field with no value is left out.
+func TestWriteLeavesOutAColumnTheTicketDoesNotHave(t *testing.T) {
+	tickets := []engine.TicketStatus{{TicketID: "T-1", Status: engine.StatusStuck, Reason: "ticket has no stage"}}
+	var got struct {
+		Tickets []map[string]any `json:"tickets"`
+	}
+	if err := json.Unmarshal(mustWrite(t, Factory{}, tickets, nil), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, present := got.Tickets[0]["column"]; present {
+		t.Errorf("ticket = %v, want no column key", got.Tickets[0])
+	}
+}
