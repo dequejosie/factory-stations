@@ -46,6 +46,7 @@ Do not guess a version to test. Find the lines that cause the bug, and test the 
 - If the test fails on the parent too, the change did not cause the bug. Go back one change at a time through `git log -L`. Stop after a few steps.
 - If the test fails before every change to those lines, or the lines never changed since they were added, it is an existing bug.
 - If the bug is code that is missing, blame has no line to point at. Use the history of the nearest code instead, or the version the issue says worked, and run `git bisect` between that version and the branch.
+- If blame gives no answer and the issue names no version, use the last release tag: `git describe --tags --abbrev=0`. A tag is not known to be good, because we run regression tests only sometimes. Report the result as "regression since tag X" or "existing back to tag X". Never say the bug was introduced there.
 - If the test cannot run on the older code, or you run out of steps, say it is unknown and why. Never guess.
 - Remove the worktree when you are done: `git worktree remove --force <folder>`.
 
