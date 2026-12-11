@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -23,7 +24,16 @@ func Validate(config Config) error {
 	}
 	v.checkReachability()
 	v.checkRepos(config)
+	v.checkFactory(config.Factory)
 	return errors.Join(v.errs...)
+}
+
+var factoryNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+func (v *validator) checkFactory(name string) {
+	if name != "" && !factoryNamePattern.MatchString(name) {
+		v.addf("factory %q: a factory name may use only letters, digits, - and _", name)
+	}
 }
 
 func (v *validator) checkRepos(config Config) {

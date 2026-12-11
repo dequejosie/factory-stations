@@ -129,7 +129,28 @@ type Config struct {
 	Repos    []string `json:"repos,omitempty"`
 	ReposDir string   `json:"reposDir,omitempty"`
 	WorkRoot string   `json:"workRoot,omitempty"`
-	Stages   []Stage  `json:"stages"`
+	// Factory marks this factory's tickets on a board that several factories share.
+	// It goes into the names of the saved state files, so validate limits its characters.
+	Factory string `json:"factory,omitempty"`
+	// IntakeColumn is where a person puts a ticket for this factory. Empty means the first stage's column.
+	IntakeColumn string  `json:"intakeColumn,omitempty"`
+	Stages       []Stage `json:"stages"`
+}
+
+// UsesStageField says whether a ticket's column alone can no longer tell its stage,
+// so the board must also keep the stage.
+func (c Config) UsesStageField() bool {
+	if c.Factory != "" {
+		return true
+	}
+	columns := map[string]bool{}
+	for _, stage := range c.Stages {
+		if columns[stage.Column] {
+			return true
+		}
+		columns[stage.Column] = true
+	}
+	return false
 }
 
 const repoPathVariablePrefix = "STATIONS_REPO_PATH_"
@@ -161,7 +182,7 @@ func Load(path string) (Config, error) {
 // Setting values are compacted by the encoder, so spacing in a settings value does not change the hash.
 // History files keep this hash between versions, so a new optional Stage field needs omitempty.
 // A config with no agentCommand hashes only its stages, as the first history files did.
-// The same goes for a config with no repo fields.
+// The same goes for a config with none of the other top-level fields.
 func Fingerprint(config Config) string {
 	encoded, err := json.Marshal(config.Stages)
 	if err != nil {
@@ -170,12 +191,17 @@ func Fingerprint(config Config) string {
 	if config.AgentCommand != "" {
 		encoded = append(encoded, config.AgentCommand...)
 	}
-	if len(config.Repos) > 0 || config.ReposDir != "" || config.WorkRoot != "" {
-		repoFields, err := json.Marshal(Config{Repos: config.Repos, ReposDir: config.ReposDir, WorkRoot: config.WorkRoot})
+	if config.hasNamesOrPaths() {
+		namesAndPaths, err := json.Marshal(Config{Repos: config.Repos, ReposDir: config.ReposDir, WorkRoot: config.WorkRoot,
+			Factory: config.Factory, IntakeColumn: config.IntakeColumn})
 		if err != nil {
-			panic(fmt.Sprintf("repo names and paths always encode: %v", err))
+			panic(fmt.Sprintf("top-level names and paths always encode: %v", err))
 		}
-		encoded = append(encoded, repoFields...)
+		encoded = append(encoded, namesAndPaths...)
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(encoded))
+}
+
+func (c Config) hasNamesOrPaths() bool {
+	return len(c.Repos) > 0 || c.ReposDir != "" || c.WorkRoot != "" || c.Factory != "" || c.IntakeColumn != ""
 }

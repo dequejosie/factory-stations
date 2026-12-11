@@ -59,6 +59,7 @@ func TestLoadRejectsInvalidConfigs(t *testing.T) {
 		{"a repo listed twice", "repeated-repo.json", `repo "app" is listed twice`},
 		{"two repos with the same variable", "repos-with-the-same-variable.json", `repos "web-app" and "web_app" both give the variable STATIONS_REPO_PATH_WEB_APP`},
 		{"a repo name that is not a folder name", "repo-name-not-a-folder-name.json", `repo "../app": a repo name must be a single folder name`},
+		{"a factory name that cannot be part of a file name", "bad-factory-name.json", `factory "bug fix/1": a factory name may use only letters, digits, - and _`},
 		{"no stages", "no-stages.json", `no stages`},
 		{"misspelled key", "unknown-key.json", `unknown field "transitons"`},
 	}
@@ -229,6 +230,50 @@ func TestFingerprintChangesWhenTheRepoFieldsChange(t *testing.T) {
 		if Fingerprint(changed) == Fingerprint(withRepos()) {
 			t.Errorf("changing %s did not change the fingerprint", name)
 		}
+	}
+}
+
+func TestFingerprintOfAFixedConfigWithReposNeverChanges(t *testing.T) {
+	const savedInHistoryFilesWithRepos = "32b1ea9c00e508220b7814863a2680772dbf0a6f1c3b2f80e42bd08b64c9c743"
+	config := fingerprintConfig()
+	config.Repos, config.ReposDir, config.WorkRoot = []string{"app", "web"}, "/clones", "/work"
+
+	if got := Fingerprint(config); got != savedInHistoryFilesWithRepos {
+		t.Errorf("Fingerprint() = %s, want %s. A config with repos now hashes differently, so its saved history would refuse it", got, savedInHistoryFilesWithRepos)
+	}
+}
+
+func TestFingerprintChangesWhenTheFactoryOrTheIntakeColumnIsSet(t *testing.T) {
+	withFactory := fingerprintConfig()
+	withFactory.Factory = "bug-fix"
+	withIntake := fingerprintConfig()
+	withIntake.IntakeColumn = "Ready"
+	otherFactory := fingerprintConfig()
+	otherFactory.Factory = "triage"
+
+	original := Fingerprint(fingerprintConfig())
+	if Fingerprint(withFactory) == original || Fingerprint(withIntake) == original {
+		t.Error("setting factory or intakeColumn did not change the fingerprint")
+	}
+	if Fingerprint(withFactory) == Fingerprint(otherFactory) {
+		t.Error("two factory names gave the same fingerprint")
+	}
+}
+
+func TestAConfigUsesTheStageFieldWhenItNamesAFactoryOrStagesShareAColumn(t *testing.T) {
+	sharing := fingerprintConfig()
+	sharing.Stages[1].Column = sharing.Stages[0].Column
+	named := fingerprintConfig()
+	named.Factory = "bug-fix"
+
+	if fingerprintConfig().UsesStageField() {
+		t.Error("a config with one column per stage and no factory uses the Stage field")
+	}
+	if !sharing.UsesStageField() {
+		t.Error("a config whose stages share a column does not use the Stage field")
+	}
+	if !named.UsesStageField() {
+		t.Error("a config with a factory does not use the Stage field")
 	}
 }
 
