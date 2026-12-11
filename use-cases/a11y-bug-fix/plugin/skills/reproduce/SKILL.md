@@ -36,12 +36,17 @@ The reference only decides what "expected" means. It never changes how you repro
 
 A regression is a bug that used to work. An existing bug never worked. The person who fixes it needs to know which one it is.
 
-- Pick an older version to try. Use the version the issue says worked. If it names none, use the last release tag: `git describe --tags --abbrev=0`.
-- Make a separate worktree for it: `git worktree add <folder> <version>`. Never check out an older version in the ticket's branch.
+Do not guess a version to test. Find the lines that cause the bug, and test the code from just before they changed.
+
+- From the failure, name the lines that cause the bug. Run `git blame` on them, or `git log -L <start>,<end>:<file>` to see every change to them.
+- Take the commit that last changed those lines. Test its parent, the commit just before it.
+- Make a separate worktree for that commit: `git worktree add <folder> <commit>`. Never check out another commit in the ticket's branch.
 - Bring your test file into the worktree with `git -C <folder> checkout <ticket branch> -- <test file>`, then run the same command there. The agent may only run `git` and `pnpm`, so do not use `cp`.
-- If the test passes on the older version, it is a regression. Find the first commit where it fails with `git bisect` in the worktree. Name that commit and its pull request if you can.
-- If the test fails on the older version too, it is an existing bug. Say how far back you checked.
-- If the test cannot run on the older version, or the history is too long to search in a few steps, say it is unknown and why. Never guess.
+- If the test passes on the parent, it is a regression. Check that it fails on the change itself. Name that commit and its pull request.
+- If the test fails on the parent too, the change did not cause the bug. Go back one change at a time through `git log -L`. Stop after a few steps.
+- If the test fails before every change to those lines, or the lines never changed since they were added, it is an existing bug.
+- If the bug is code that is missing, blame has no line to point at. Use the history of the nearest code instead, or the version the issue says worked, and run `git bisect` between that version and the branch.
+- If the test cannot run on the older code, or you run out of steps, say it is unknown and why. Never guess.
 - Remove the worktree when you are done: `git worktree remove --force <folder>`.
 
 ## 5. Report
