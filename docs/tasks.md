@@ -658,6 +658,11 @@ Lives in `adapters/claude-code/run-factory/`: `SKILL.md`, `watch.sh` and shell t
 
 Finished when: the tests pass. Then by hand, on a copy of the example: `/run-factory` reports each change, a person sets an outcome in the board file, and the ticket reaches `done`.
 
+Decided while building (each can change later):
+- Item 4: the Monitor tool does wake the session on each line. But a Monitor watch ends after 30 minutes at most and kills what it started, which would stop a dispatch in the middle of a stage. So the session runs `watch.sh` as a background command that appends to a file, and the Monitor tool only runs `tail -F` on that file. The session starts the tail again when it ends. `watch.sh` itself never exits after a change.
+- Each line `watch.sh` prints is one JSON object with an `event` field: `changed`, `skipped`, `error` or `config-changed`.
+- `--accept-config` is passed to `watch.sh`, which uses it for the first round only.
+
 ### 12e - `stations decide [--wait <duration>] [--by <name>] <config> <board> <ticket> <outcome>`
 
 1. `Board` gets `SetOutcome(ticketID, outcome) error`. The memory board's existing `SetOutcome` gets the error return. The file board saves at once. The GitHub board sets the Outcome field as text or as a single-select option, whichever the project has. It keeps the field's type when it reads the project.
