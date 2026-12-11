@@ -30,9 +30,12 @@ const (
 	exitLockHeld      = 3
 	exitConfigChanged = 4
 	configChangedNote = "config changed since the last run"
-	usage             = `usage: stations validate <config-file>
+	// configChangedWarning is for commands that only read, so it says what a real dispatch would do.
+	configChangedWarning = configChangedNote + "; a real dispatch would refuse without --accept-config"
+	usage                = `usage: stations validate <config-file>
        stations graph <config-file>
        stations dispatch [--dry-run] [--accept-config] <config-file> <board-file | github:<owner>/<project-number>>
+       stations status <config-file> <board-file | github:<owner>/<project-number>>
        stations init [--dry-run] <config-file> github:<owner>/<project-number>`
 )
 
@@ -50,6 +53,9 @@ func runWith(args []string, stdout, stderr io.Writer, github githubboard.Client)
 	}
 	if len(args) == 2 && args[0] == "graph" {
 		return drawGraph(args[1], stdout, stderr)
+	}
+	if len(args) == 3 && args[0] == "status" {
+		return status(args[1], args[2], stdout, stderr, github)
 	}
 	if len(args) > 0 && (args[0] == "dispatch" || args[0] == "init") {
 		command, dryRun, acceptConfig, operands := args[0], false, false, args[1:]
@@ -96,32 +102,68 @@ func drawGraph(path string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
+// readOnlyView is what the commands that only read need. Reading it takes no lock and writes nothing.
+type readOnlyView struct {
+	loaded  config.Config
+	source  boardSource
+	tickets []board.Ticket
+	saved   historyfile.Saved
+}
+
+func readFactory(configPath, boardArg string, github githubboard.Client) (readOnlyView, error) {
 	loaded, err := config.Load(configPath)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitInvalid
+		return readOnlyView{}, err
 	}
-	stages := loaded.Stages
 	source, err := resolveBoard(boardArg, loaded.Factory, github)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitInvalid
+		return readOnlyView{}, err
 	}
 	tickets, err := listTickets(source)
 	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitInvalid
+		return readOnlyView{}, err
 	}
 	saved, err := historyfile.Load(historyPathFor(source.statePath))
+	if err != nil {
+		return readOnlyView{}, err
+	}
+	return readOnlyView{loaded: loaded, source: source, tickets: tickets, saved: saved}, nil
+}
+
+func (v readOnlyView) configChanged() bool {
+	return v.saved.ConfigChanged(config.Fingerprint(v.loaded))
+}
+
+func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
+	view, err := readFactory(configPath, boardArg, github)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	if saved.ConfigChanged(config.Fingerprint(loaded)) {
-		fmt.Fprintln(stdout, configChangedNote+"; a real dispatch would refuse without --accept-config")
+	if view.configChanged() {
+		fmt.Fprintln(stdout, configChangedWarning)
 	}
-	fmt.Fprint(stdout, engine.Plan(stages, scopeOf(loaded), tickets, saved.Counts))
+	fmt.Fprint(stdout, engine.Plan(view.loaded.Stages, scopeOf(view.loaded), view.tickets, view.saved.Counts))
+	return exitOK
+}
+
+func status(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
+	view, err := readFactory(configPath, boardArg, github)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	if pid, busy := lockfile.LiveOwner(lockPathFor(view.source.statePath)); busy {
+		fmt.Fprintf(stdout, "factory is busy: a dispatch is running (process %d)\n", pid)
+	} else {
+		fmt.Fprintln(stdout, "factory is idle")
+	}
+	if view.configChanged() {
+		fmt.Fprintln(stdout, configChangedWarning)
+	}
+	for _, ticket := range engine.Status(view.loaded.Stages, scopeOf(view.loaded), view.tickets, view.saved.Counts) {
+		fmt.Fprintln(stdout, ticket)
+	}
 	return exitOK
 }
 
