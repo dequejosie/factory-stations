@@ -65,6 +65,12 @@ Run: pnpm run test:file <path of the test file, from the repo root>
 
   A script reruns the test from the `Run:` line. It accepts only `pnpm run test:file` and one path, nothing else. That command is the `testCommand` of the check-reproduction stage in `stations.json`. The path must be a test file your commit adds or changes. For an end-to-end test, write `Level: e2e` and the command you used. The script cannot run those yet, so a person judges them.
 
+Before you go on, check your work once more, from the repo root. If a check fails, fix the test and run the check again.
+
+- Run the command on your `Run:` line, exactly as written. It must fail on an assertion.
+- `git log --oneline origin/HEAD..HEAD` must show exactly one `test(repro):` commit.
+- `git diff --name-only origin/HEAD...HEAD` must list only test files. Use three dots. `origin/HEAD` may have moved on since your branch started, and three dots compare from where it started.
+
 ## 6. Find out if it is a regression
 
 A regression is a bug that used to work. An existing bug never worked. The person who fixes it needs to know which one it is.
@@ -87,12 +93,6 @@ Do not guess a version to test. Find the lines that cause the bug, and test the 
 - Remove the worktree when you are done: `git worktree remove --force <folder>`.
 
 ## 7. Report
-
-Before you report `reproduced`, check your work once more, from the repo root. If a check fails, go back to step 5.
-
-- Run the command on your `Run:` line, exactly as written. It must fail on an assertion.
-- `git log --oneline origin/HEAD..HEAD` must show exactly one `test(repro):` commit.
-- `git diff --name-only origin/HEAD...HEAD` must list only test files. Use three dots. `origin/HEAD` may have moved on since your branch started, and three dots compare from where it started.
 
 Write the result file the prompt names, with the fields it lists. The `outcome` is one of:
 
