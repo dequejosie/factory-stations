@@ -88,6 +88,12 @@ Do not guess a version to test. Find the lines that cause the bug, and test the 
 
 ## 7. Report
 
+Before you report `reproduced`, check your work once more, from the repo root. If a check fails, go back to step 5.
+
+- Run the command on your `Run:` line, exactly as written. It must fail on an assertion.
+- `git log --oneline origin/HEAD..HEAD` must show exactly one `test(repro):` commit.
+- `git diff --name-only origin/HEAD...HEAD` must list only test files. Use three dots. `origin/HEAD` may have moved on since your branch started, and three dots compare from where it started.
+
 Write the result file the prompt names, with the fields it lists. The `outcome` is one of:
 
 - `reproduced`: the test fails because of the bug.
