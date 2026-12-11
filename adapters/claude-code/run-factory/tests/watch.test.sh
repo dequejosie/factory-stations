@@ -90,6 +90,25 @@ watch cfg.json board.json --every 1s
 [ "$(events changed | sed -n 2p | jq -c '[.dispatch, .snapshot.factory.state]')" = '[["dispatch 1 moved a ticket"],"idle"]' ] ||
   fail "the line printed after a long dispatch does not hold its dispatch lines and the idle snapshot: $(events changed | sed -n 2p)"
 
+new_case ""
+touch "$FAKE_DIR/dispatch-runs-until-stopped"
+PATH="$here/tests/bin:$PATH" "$here/watch.sh" cfg.json board.json --every 1s > "$FAKE_DIR/out" 2> "$FAKE_DIR/err" &
+watch_pid=$!
+tries=0
+while [ ! -e "$FAKE_DIR/dispatch-pid" ] && [ "$tries" -lt 50 ]; do sleep 0.1; tries=$((tries + 1)); done
+kill -TERM "$watch_pid"
+tries=0
+while kill -0 "$watch_pid" 2> /dev/null && [ "$tries" -lt 50 ]; do sleep 0.1; tries=$((tries + 1)); done
+if kill -0 "$watch_pid" 2> /dev/null; then
+  fail "watch.sh did not exit within five seconds of TERM"
+  kill -KILL "$watch_pid"
+fi
+watch_exit=0
+wait "$watch_pid" || watch_exit=$?
+[ "$watch_exit" = 143 ] || fail "TERM made watch.sh exit $watch_exit, want 143"
+[ -e "$FAKE_DIR/dispatch-got-term" ] || fail "TERM to watch.sh did not reach the running dispatch"
+! kill -0 "$(cat "$FAKE_DIR/dispatch-pid")" 2> /dev/null || fail "the dispatch was still running after watch.sh exited"
+
 new_case "0 4"
 watch --accept-config cfg.json board.json --every 1s
 [ "$(sed -n 1p "$FAKE_DIR/dispatch-args")" = "dispatch --accept-config cfg.json board.json" ] || fail "the first dispatch did not get --accept-config: $(cat "$FAKE_DIR/dispatch-args")"

@@ -66,8 +66,6 @@ check_seconds=$seconds_between_status_checks
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# Without this, a stopped watch would leave its temporary folder behind.
-trap 'exit 143' INT TERM
 
 say() { # event message
   jq -cn --arg event "$1" --arg message "$2" '{event: $event, message: $message}'
@@ -92,30 +90,38 @@ report_if_snapshot_changed() { # file with dispatch lines
 }
 
 # The dispatch runs in the background so its long stages do not hide the factory: status is checked while it runs.
-# Its exit code goes to a file, because a shell cannot wait for a child with a time limit.
 run_dispatch() {
-  rm -f "$work/dispatch-exit"
   : > "$work/no-dispatch-lines"
-  (
-    if stations dispatch $accept_config "$config" "$board" > "$work/dispatch-out" 2> "$work/dispatch-error"; then
-      code=0
-    else
-      code=$?
-    fi
-    echo "$code" > "$work/dispatch-exit.partial"
-    mv "$work/dispatch-exit.partial" "$work/dispatch-exit"
-  ) &
+  stations dispatch $accept_config "$config" "$board" > "$work/dispatch-out" 2> "$work/dispatch-error" &
+  dispatch_pid=$!
   next_check=$(($(date +%s) + check_seconds))
-  while [ ! -e "$work/dispatch-exit" ]; do
+  while kill -0 "$dispatch_pid" 2> /dev/null; do
     sleep "$seconds_between_exit_checks"
-    if [ "$(date +%s)" -ge "$next_check" ] && [ ! -e "$work/dispatch-exit" ]; then
+    if [ "$(date +%s)" -ge "$next_check" ] && kill -0 "$dispatch_pid" 2> /dev/null; then
       report_if_snapshot_changed "$work/no-dispatch-lines"
       next_check=$(($(date +%s) + check_seconds))
     fi
   done
-  wait
-  dispatch_exit=$(cat "$work/dispatch-exit")
+  if wait "$dispatch_pid"; then
+    dispatch_exit=0
+  else
+    dispatch_exit=$?
+  fi
+  dispatch_pid=''
 }
+
+# A dispatch left behind would go on with no one reporting on it.
+# The EXIT trap then removes the temporary folder, after the dispatch has stopped writing to it.
+stop() { # exit code
+  if [ -n "$dispatch_pid" ]; then
+    kill -TERM "$dispatch_pid" 2> /dev/null || true
+    wait "$dispatch_pid" 2> /dev/null || true
+  fi
+  exit "$1"
+}
+dispatch_pid=''
+trap 'stop 130' INT
+trap 'stop 143' TERM
 
 while :; do
   run_dispatch

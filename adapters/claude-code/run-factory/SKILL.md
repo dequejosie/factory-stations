@@ -51,7 +51,14 @@ Do not edit the board or the config. Do not run `stations dispatch` or `stations
 
 ## Stop
 
-When the person asks you to stop, stop the Monitor watch and the background `watch.sh` with TaskStop. If the last snapshot says `factory.state` is `busy`, a dispatch is running. Stopping `watch.sh` stops that dispatch too, so ask the person first.
+When the person asks you to stop:
+
+1. Run `stations status --json <config> <board>` now, with the config and board from the arguments. Read `.factory.state`. Do not use your last report: it can be older than the dispatch that runs now.
+2. If the state is `busy`, a dispatch is running. Tell the person what stopping does, and ask before you go on:
+   - `watch.sh` sends the dispatch TERM and waits for it to end.
+   - The dispatch ends at once. A stage command it started goes on running until it ends, and its result is lost.
+   - The next dispatch runs that stage again, even while the old command still runs.
+3. Stop the Monitor watch and the background `watch.sh` with TaskStop.
 
 ## Install
 
