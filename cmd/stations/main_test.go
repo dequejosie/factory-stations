@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -795,5 +796,105 @@ func TestDispatchChecksTicketFolderNamesOnlyAmongItsOwnFactorysTickets(t *testin
 
 	if got := columnsOnBoard(t, f.boardPath)["a/b#1"]; got != "Check" {
 		t.Errorf("a/b#1 is in %q, want Check: another factory's ticket a-b#1 must not block its folder\n%s", got, stdout)
+	}
+}
+
+func TestStatusPrintsTheFactoryStateAndOneLinePerTicketForTheExampleFactory(t *testing.T) {
+	code, stdout, stderr := runCommand("status", "../../examples/three-stage.json", "../../examples/three-stage.board.json")
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	want := `factory is idle
+post-1 queued: would run stage write
+post-2 waiting: waits for a person in review
+post-3 done: finished
+post-4 waiting: waits for a person in needs-attention
+post-5 queued: review -> write (outcome "changes-requested") in column "Write"
+`
+	if stdout != want {
+		t.Errorf("stdout =\n%s\nwant\n%s", stdout, want)
+	}
+}
+
+// filesIn reads every file in a folder, so a test can tell that a command changed nothing there.
+func filesIn(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[entry.Name()] = string(data)
+	}
+	return files
+}
+
+func TestStatusWorksWhileADispatchHoldsTheLockAndChangesNothing(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	mustDispatchOK(t, configPath, boardPath)
+	holdLockFor(t, boardPath)
+	before := filesIn(t, filepath.Dir(boardPath))
+
+	code, stdout, stderr := runCommand("status", configPath, boardPath)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	busy := fmt.Sprintf("factory is busy: a dispatch is running (process %d)\n", os.Getpid())
+	if !strings.HasPrefix(stdout, busy) || !strings.Contains(stdout, "post-1 waiting: waits for a person in review\n") {
+		t.Errorf("stdout = %q, want the busy factory and post-1 waiting in review", stdout)
+	}
+	if after := filesIn(t, filepath.Dir(boardPath)); !maps.Equal(before, after) {
+		t.Errorf("files changed during status:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+func TestStatusNotesAChangedConfig(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	mustDispatchOK(t, configPath, boardPath)
+	changeOneCondition(t, configPath)
+
+	code, stdout, _ := runCommand("status", configPath, boardPath)
+
+	if code != 0 || !strings.Contains(stdout, "config changed") {
+		t.Errorf("exit code = %d, stdout = %q, want 0 and a note about the changed config", code, stdout)
+	}
+}
+
+func TestStatusWithAFactoryListsOnlyTheTicketsThatCarryIt(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactoryOnASharedBoard(t, ticketsOfTwoFactoriesAndNone)
+
+	code, stdout, stderr := runCommand("status", configPath, boardPath)
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	if !strings.Contains(stdout, "post-1 queued:") || !strings.Contains(stdout, "post-4 queued:") {
+		t.Errorf("status does not list the blog tickets:\n%s", stdout)
+	}
+	if strings.Contains(stdout, "post-2") || strings.Contains(stdout, "post-3") {
+		t.Errorf("status lists a ticket that is not the blog factory's:\n%s", stdout)
+	}
+}
+
+func TestStatusRefusesAnInvalidConfig(t *testing.T) {
+	code, stdout, _ := runCommand("status", "../../testdata/invalid/unknown-kind.json", "../../examples/three-stage.board.json")
+
+	if code != 1 || stdout != "" {
+		t.Errorf("exit code = %d, stdout = %q, want 1 and nothing", code, stdout)
+	}
+}
+
+func TestStatusWithoutABoardPrintsUsageThatNamesIt(t *testing.T) {
+	code, _, stderr := runCommand("status", "../../examples/three-stage.json")
+
+	if code != 2 || !strings.Contains(stderr, "stations status <config-file>") {
+		t.Errorf("exit code = %d, stderr = %q, want 2 and a usage line for status", code, stderr)
 	}
 }

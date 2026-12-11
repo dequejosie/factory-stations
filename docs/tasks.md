@@ -23,7 +23,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 7 | a time limit for stage commands | done |
 | 8 | the agent stage | done, and checked by hand |
 | 8b | a working folder per ticket | done, and checked by hand with Claude Code |
-| 12a | `stations status` | not started |
+| 12a | `stations status` | done |
 | 12c | `stations status --json` | not started |
 | 12f | the orchestrator skill: repeat `dispatch` and report | not started |
 | 12e | `stations decide` | not started |
@@ -438,7 +438,7 @@ Decided so far (each can change later):
 - A person does two things to hand a ticket over: set its Factory and put it in the intake column. A later slice could take the factory from a label.
 - Stages where a person acts get no column of their own. They stay in the shared working column, and a saved board view filtered on those stages shows what waits for a person.
 - A ticket whose last stage is a `done` stage may stay in a working column, so the finished column only ever means the work is really finished. The `done` kind still triggers the cleanup of slice 8b.
-- [ticket-status-design.md](ticket-status-design.md) works out status from the column. After this slice it must read the stage. That is a follow-up for slice 12a.
+- [ticket-status-design.md](ticket-status-design.md) works out status from the column. After this slice it must read the stage. Slice 12a does this.
 
 Found while checking the plan against the code:
 - `Plan` (the dry run) also looked a stage up by column, and the plan did not say so. Item 6 now does.
@@ -638,7 +638,7 @@ Principles: the boundary section. The port lives in the use-case repo, on its ow
 
 Finished when: the two dry runs agree on the same board for the number of days you choose. The new engine replaces the old dispatcher only after you say so.
 
-## Slice 12 - ticket status, a JSON snapshot, `stations decide` and two adapters  (Claude writes, you review)  [not started]
+## Slice 12 - ticket status, a JSON snapshot, `stations decide` and two adapters  (Claude writes, you review)  [12a done; the rest not started]
 
 Principles: 1 (a screen or a session can be replaced without touching the engine), 2 (ticket status is worked out in one place), 3 (the engine does not know about screens, sessions or AI tools), 4 (each part can be dropped without a rewrite).
 
@@ -646,7 +646,7 @@ The design is in [ticket-status-design.md](ticket-status-design.md). Read "Where
 
 Built in this order. Each part ends with something you can run and starts with a failing test. One exception: 12f item 1, the exit codes, is built first, before 12a. See "Path to the first orchestrator run".
 
-### 12a - `stations status <config> <board>`
+### 12a - `stations status <config> <board>`  [done]
 
 1. One exported function in `internal/engine` gives each owned ticket's status and reason. It uses the stage lookup and factory filter that `Dispatch` and `Plan` share, the attempt-limit check, and the `decide` function they share, on the saved counts. It never repeats a rule.
 2. `lockfile` gets a read-only function that says whether a live process holds the lock. It is built from the code `Acquire` already uses.

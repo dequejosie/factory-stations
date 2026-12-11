@@ -39,39 +39,70 @@ func Plan(stages []config.Stage, scope Scope, tickets []board.Ticket, history Hi
 
 func planTicket(stages []config.Stage, placed placedTicket, history History) PlannedTicket {
 	ticket, stage := placed.Ticket, placed.stage
-	if placed.noStage != "" {
+	next := foresee(stages, placed, history)
+	if next.kind == stepNoStage {
 		return PlannedTicket{
 			Heading: fmt.Sprintf("%s in %q", ticket.ID, ticket.Column),
 			Details: []string{placed.noStage},
 		}
 	}
 	planned := PlannedTicket{Heading: fmt.Sprintf("%s in %q (stage %s, %s)", ticket.ID, ticket.Column, stage.ID, stage.Kind)}
-	switch role, _ := stage.Role(); role {
-	case config.WaitsForPerson:
-		planned.Details = plannedWait(stages, ticket, stage, history)
-	case config.Finishes:
+	switch next.kind {
+	case stepWait:
+		planned.Details = []string{"waits for a person"}
+	case stepFinish:
 		planned.Details = []string{"finished"}
-	default:
-		planned.Details = plannedRun(stages, ticket, stage, history)
+	case stepDecide:
+		planned.Details = []string{next.decision.String()}
+	case stepRun:
+		planned.Details = plannedRun(stages, stage)
 	}
 	return planned
 }
 
-// A person's outcome needs no run, so the dry run can give the one real answer, in the line Dispatch reports.
-func plannedWait(stages []config.Stage, ticket board.Ticket, stage config.Stage, history History) []string {
-	if ticket.Outcome == "" {
-		return []string{"waits for a person"}
-	}
-	counts := history.clone().recordPersonDecision(ticket.ID, stage.ID)
-	decision := decide(stages, ticket, stage, Result{Outcome: ticket.Outcome}, nil, counts)
-	return []string{decision.String()}
+type stepKind int
+
+const (
+	stepNoStage stepKind = iota
+	stepWait
+	stepFinish
+	stepRun
+	stepDecide
+)
+
+// nextStep is what the next dispatch would do with one ticket. decision is set only for stepDecide.
+type nextStep struct {
+	kind     stepKind
+	decision Decision
 }
 
-func plannedRun(stages []config.Stage, ticket board.Ticket, stage config.Stage, history History) []string {
-	counts := history[ticket.ID][stage.ID]
-	if limitErr := attemptLimitReached(stage, counts); limitErr != nil {
-		return []string{decide(stages, ticket, stage, Result{}, limitErr, counts).String()}
+// foresee works out the next step from the saved counts without running or moving anything.
+// Plan and Status both read it, so the dry run and the status never disagree.
+// A person's outcome and a reached attempt limit need no run, so for those it gives the one real decision.
+func foresee(stages []config.Stage, placed placedTicket, history History) nextStep {
+	if placed.noStage != "" {
+		return nextStep{kind: stepNoStage}
 	}
+	ticket, stage := placed.Ticket, placed.stage
+	switch role, _ := stage.Role(); role {
+	case config.WaitsForPerson:
+		if ticket.Outcome == "" {
+			return nextStep{kind: stepWait}
+		}
+		counts := history.clone().recordPersonDecision(ticket.ID, stage.ID)
+		return nextStep{kind: stepDecide, decision: decide(stages, ticket, stage, Result{Outcome: ticket.Outcome}, nil, counts)}
+	case config.Finishes:
+		return nextStep{kind: stepFinish}
+	default:
+		counts := history[ticket.ID][stage.ID]
+		if limitErr := attemptLimitReached(stage, counts); limitErr != nil {
+			return nextStep{kind: stepDecide, decision: decide(stages, ticket, stage, Result{}, limitErr, counts)}
+		}
+		return nextStep{kind: stepRun}
+	}
+}
+
+func plannedRun(stages []config.Stage, stage config.Stage) []string {
 	wouldRun := "would run: " + stage.Run
 	if stage.Timeout != "" {
 		wouldRun += " (timeout " + stage.Timeout + ")"

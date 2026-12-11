@@ -123,3 +123,40 @@ func TestReleaseLeavesALockThatAnotherProcessNowHolds(t *testing.T) {
 		t.Errorf("Release removed a lock owned by another process: %v", err)
 	}
 }
+
+func TestLiveOwnerNamesTheRunningProcessThatHoldsTheLock(t *testing.T) {
+	path := lockPath(t)
+	lock, err := Acquire(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Release()
+
+	pid, held := LiveOwner(path)
+
+	if !held || pid != os.Getpid() {
+		t.Errorf("LiveOwner() = %d, %v, want %d, true", pid, held, os.Getpid())
+	}
+}
+
+func TestLiveOwnerIsFalseWithNoLockFile(t *testing.T) {
+	if _, held := LiveOwner(lockPath(t)); held {
+		t.Error("LiveOwner() is true with no lock file")
+	}
+}
+
+func TestLiveOwnerIsFalseForADeadOwnerAndLeavesTheFile(t *testing.T) {
+	path := lockPath(t)
+	if err := os.WriteFile(path, []byte(strconv.Itoa(deadProcessID(t))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, held := LiveOwner(path)
+
+	if held {
+		t.Error("LiveOwner() is true for a dead owner")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("LiveOwner removed the lock file: %v", err)
+	}
+}

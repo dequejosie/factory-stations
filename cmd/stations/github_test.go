@@ -246,3 +246,23 @@ func TestTwoFactoriesOnOneProjectKeepTheirOwnHistoryAndLock(t *testing.T) {
 		t.Error("a factory with a name wrote the history file of a factory without one")
 	}
 }
+
+func TestStatusOnAGitHubBoardSendsNoChangeAndWritesNothing(t *testing.T) {
+	dataFolder := useDataFolder(t)
+	client := projectWithOneTicketInWrite()
+
+	code, stdout, stderr := runCommandOnGitHub(client, "status", exampleFactoryConfig(t), "github:acme/4")
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	if !strings.Contains(stdout, "acme/app#7 queued: would run stage write") {
+		t.Errorf("stdout = %q, want the ticket queued in write", stdout)
+	}
+	if len(client.Mutations()) != 0 {
+		t.Errorf("status sent %d changes to GitHub", len(client.Mutations()))
+	}
+	if entries, _ := os.ReadDir(dataFolder); len(entries) != 0 {
+		t.Errorf("status wrote files: %v", entries)
+	}
+}
