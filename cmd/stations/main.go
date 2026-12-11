@@ -20,6 +20,7 @@ import (
 	"github.com/dequejosie/factory-stations/internal/historyfile"
 	"github.com/dequejosie/factory-stations/internal/lockfile"
 	"github.com/dequejosie/factory-stations/internal/shellrunner"
+	"github.com/dequejosie/factory-stations/internal/snapshot"
 	"github.com/dequejosie/factory-stations/internal/workdir"
 )
 
@@ -35,7 +36,7 @@ const (
 	usage                = `usage: stations validate <config-file>
        stations graph <config-file>
        stations dispatch [--dry-run] [--accept-config] <config-file> <board-file | github:<owner>/<project-number>>
-       stations status <config-file> <board-file | github:<owner>/<project-number>>
+       stations status [--json] <config-file> <board-file | github:<owner>/<project-number>>
        stations init [--dry-run] <config-file> github:<owner>/<project-number>`
 )
 
@@ -56,6 +57,9 @@ func runWith(args []string, stdout, stderr io.Writer, github githubboard.Client)
 	}
 	if len(args) == 3 && args[0] == "status" {
 		return status(args[1], args[2], stdout, stderr, github)
+	}
+	if len(args) == 4 && args[0] == "status" && args[1] == "--json" {
+		return statusJSON(args[2], args[3], stdout, stderr, github)
 	}
 	if len(args) > 0 && (args[0] == "dispatch" || args[0] == "init") {
 		command, dryRun, acceptConfig, operands := args[0], false, false, args[1:]
@@ -147,13 +151,21 @@ func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, githu
 	return exitOK
 }
 
+func (v readOnlyView) liveLockOwner() (pid int, busy bool) {
+	return lockfile.LiveOwner(lockPathFor(v.source.statePath))
+}
+
+func (v readOnlyView) statuses() []engine.TicketStatus {
+	return engine.Status(v.loaded.Stages, scopeOf(v.loaded), v.tickets, v.saved.Counts)
+}
+
 func status(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
 	view, err := readFactory(configPath, boardArg, github)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
 	}
-	if pid, busy := lockfile.LiveOwner(lockPathFor(view.source.statePath)); busy {
+	if pid, busy := view.liveLockOwner(); busy {
 		fmt.Fprintf(stdout, "factory is busy: a dispatch is running (process %d)\n", pid)
 	} else {
 		fmt.Fprintln(stdout, "factory is idle")
@@ -161,10 +173,54 @@ func status(configPath, boardArg string, stdout, stderr io.Writer, github github
 	if view.configChanged() {
 		fmt.Fprintln(stdout, configChangedWarning)
 	}
-	for _, ticket := range engine.Status(view.loaded.Stages, scopeOf(view.loaded), view.tickets, view.saved.Counts) {
+	for _, ticket := range view.statuses() {
 		fmt.Fprintln(stdout, ticket)
 	}
 	return exitOK
+}
+
+func statusJSON(configPath, boardArg string, stdout, stderr io.Writer, github githubboard.Client) int {
+	view, err := readFactory(configPath, boardArg, github)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	statuses := view.statuses()
+	folderOf, err := existingTicketFolders(view.loaded, view.tickets, statuses)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	_, busy := view.liveLockOwner()
+	factory := snapshot.Factory{Busy: busy, ConfigChanged: view.configChanged()}
+	if err := snapshot.Write(stdout, time.Now(), factory, statuses, folderOf); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitInvalid
+	}
+	return exitOK
+}
+
+// existingTicketFolders leaves out a folder no stage has made yet, so an adapter never points at a missing one.
+// PathOf refuses a name two tickets share, so neither of them gets a folder.
+func existingTicketFolders(loaded config.Config, tickets []board.Ticket, statuses []engine.TicketStatus) (map[string]string, error) {
+	folderOf := map[string]string{}
+	if len(loaded.Repos) == 0 {
+		return folderOf, nil
+	}
+	folders, err := ticketFolders(loaded, tickets)
+	if err != nil {
+		return nil, err
+	}
+	for _, status := range statuses {
+		path, err := folders.PathOf(status.TicketID)
+		if err != nil {
+			continue
+		}
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			folderOf[status.TicketID] = path
+		}
+	}
+	return folderOf, nil
 }
 
 func listTickets(source boardSource) ([]board.Ticket, error) {
@@ -231,7 +287,12 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 	})
 	var folders *workdir.Folders
 	if len(loaded.Repos) > 0 {
-		if folders, err = ticketFolders(loaded, openedBoard); err != nil {
+		tickets, err := openedBoard.Tickets()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitInvalid
+		}
+		if folders, err = ticketFolders(loaded, tickets); err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitInvalid
 		}
@@ -283,11 +344,7 @@ func routeByKind(runners map[config.Kind]engine.Runner) engine.Runner {
 
 // ticketFolders is given every ticket of this factory, so two tickets that would share a folder are refused.
 // Another factory's tickets are left out, because this factory never makes a folder for them.
-func ticketFolders(loaded config.Config, b board.Board) (*workdir.Folders, error) {
-	tickets, err := b.Tickets()
-	if err != nil {
-		return nil, err
-	}
+func ticketFolders(loaded config.Config, tickets []board.Ticket) (*workdir.Folders, error) {
 	var ticketIDs []string
 	for _, ticket := range tickets {
 		if scopeOf(loaded).Owns(ticket) {
