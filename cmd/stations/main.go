@@ -101,7 +101,7 @@ func dryRunDispatch(configPath, boardArg string, stdout, stderr io.Writer, githu
 		return exitInvalid
 	}
 	stages := loaded.Stages
-	source, err := resolveBoard(boardArg, github)
+	source, err := resolveBoard(boardArg, loaded.Factory, github)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
@@ -138,7 +138,7 @@ func dispatch(configPath, boardArg string, acceptConfig bool, stdout, stderr io.
 		return exitInvalid
 	}
 	stages := loaded.Stages
-	source, err := resolveBoard(boardArg, github)
+	source, err := resolveBoard(boardArg, loaded.Factory, github)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitInvalid
@@ -237,15 +237,18 @@ func routeByKind(runners map[config.Kind]engine.Runner) engine.Runner {
 	})
 }
 
-// ticketFolders is given every ticket on the board, so two tickets that would share a folder are refused.
+// ticketFolders is given every ticket of this factory, so two tickets that would share a folder are refused.
+// Another factory's tickets are left out, because this factory never makes a folder for them.
 func ticketFolders(loaded config.Config, b board.Board) (*workdir.Folders, error) {
 	tickets, err := b.Tickets()
 	if err != nil {
 		return nil, err
 	}
-	ticketIDs := make([]string, len(tickets))
-	for i, ticket := range tickets {
-		ticketIDs[i] = ticket.ID
+	var ticketIDs []string
+	for _, ticket := range tickets {
+		if scopeOf(loaded).Owns(ticket) {
+			ticketIDs = append(ticketIDs, ticket.ID)
+		}
 	}
 	return workdir.New(workdir.Layout{Repos: loaded.Repos, ReposDir: loaded.ReposDir, WorkRoot: loaded.WorkRoot}, ticketIDs)
 }

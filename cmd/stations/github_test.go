@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dequejosie/factory-stations/internal/githubboard/githubtest"
+	"github.com/dequejosie/factory-stations/internal/lockfile"
 )
 
 func runCommandOnGitHub(client *githubtest.Client, args ...string) (exitCode int, stdout, stderr string) {
@@ -203,5 +204,45 @@ func TestInitAddsTheStageAndFactoryFieldsForAFactoryOnASharedBoard(t *testing.T)
 	}
 	if strings.Count(stdout, `Status option "Write"`) != 0 {
 		t.Errorf("init added a Status option the project already has:\n%s", stdout)
+	}
+}
+
+func exampleFactoryNamed(t *testing.T, factory string) string {
+	t.Helper()
+	configPath, _ := copyOfExampleFactory(t, `{"tickets":[]}`)
+	config, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writeFile(t, filepath.Dir(configPath), "factory.json", strings.Replace(string(config), "{", `{ "factory": "`+factory+`",`, 1))
+}
+
+func projectWithOneTicketOf(factory string) *githubtest.Client {
+	item := githubtest.Item{ID: "I-7", Number: 7, Status: "Write", Factory: factory}.JSON()
+	return &githubtest.Client{Replies: []string{githubtest.ProjectReply(githubtest.BothFieldsJSON, item, false, "")}}
+}
+
+func TestTwoFactoriesOnOneProjectKeepTheirOwnHistoryAndLock(t *testing.T) {
+	dataFolder := useDataFolder(t)
+	blogLock, err := lockfile.Acquire(filepath.Join(dataFolder, "github-acme-4.blog.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { blogLock.Release() })
+
+	podcastCode, _, podcastErr := runCommandOnGitHub(projectWithOneTicketOf("podcast"), "dispatch", exampleFactoryNamed(t, "podcast"), "github:acme/4")
+	blogCode, _, blogErr := runCommandOnGitHub(projectWithOneTicketOf("blog"), "dispatch", exampleFactoryNamed(t, "blog"), "github:acme/4")
+
+	if podcastCode != 0 {
+		t.Errorf("the podcast factory could not run while the blog factory held its lock: exit code %d, stderr %q", podcastCode, podcastErr)
+	}
+	if _, err := os.Stat(filepath.Join(dataFolder, "github-acme-4.podcast.history.json")); err != nil {
+		t.Errorf("no history file named after the podcast factory: %v", err)
+	}
+	if blogCode != 1 || !strings.Contains(blogErr, "another dispatch is running") {
+		t.Errorf("blog factory: exit code = %d, stderr = %q, want 1 because its own lock is held", blogCode, blogErr)
+	}
+	if _, err := os.Stat(filepath.Join(dataFolder, "github-acme-4.history.json")); err == nil {
+		t.Error("a factory with a name wrote the history file of a factory without one")
 	}
 }

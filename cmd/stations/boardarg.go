@@ -27,10 +27,12 @@ type boardSource struct {
 }
 
 // resolveBoard is the only place that reads a board argument: a board file, or a GitHub project.
-func resolveBoard(arg string, client githubboard.Client) (boardSource, error) {
+// Factories that share a board each get their own saved state, so they neither block each other's lock
+// nor overwrite each other's counts.
+func resolveBoard(arg, factory string, client githubboard.Client) (boardSource, error) {
 	if !strings.HasPrefix(arg, githubPrefix) {
 		return boardSource{
-			statePath: strings.TrimSuffix(arg, ".json"),
+			statePath: withFactory(strings.TrimSuffix(arg, ".json"), factory),
 			open:      func() (board.Board, error) { return board.OpenFile(arg) },
 		}, nil
 	}
@@ -43,9 +45,17 @@ func resolveBoard(arg string, client githubboard.Client) (boardSource, error) {
 		return boardSource{}, err
 	}
 	return boardSource{
-		statePath: filepath.Join(folder, fmt.Sprintf("github-%s-%d", ref.Owner, ref.Number)),
+		statePath: withFactory(filepath.Join(folder, fmt.Sprintf("github-%s-%d", ref.Owner, ref.Number)), factory),
 		open:      func() (board.Board, error) { return githubboard.Open(client, ref), nil },
 	}, nil
+}
+
+// A dot keeps the factory apart from the project number, because neither a GitHub owner nor a factory name may contain one.
+func withFactory(statePath, factory string) string {
+	if factory == "" {
+		return statePath
+	}
+	return statePath + "." + factory
 }
 
 func parseGitHubRef(arg string) (githubboard.Ref, error) {

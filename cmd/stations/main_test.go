@@ -761,3 +761,20 @@ func TestDispatchDryRunWithAFactoryListsOnlyTheTicketsThatCarryIt(t *testing.T) 
 		t.Errorf("the dry run lists a ticket that is not the blog factory's:\n%s", stdout)
 	}
 }
+
+func TestDispatchChecksTicketFolderNamesOnlyAmongItsOwnFactorysTickets(t *testing.T) {
+	f := newRepoFactory(t, `{"tickets":[
+		{"id":"a/b#1","column":"Edit","factory":"mine"},
+		{"id":"a-b#1","column":"Edit","factory":"theirs"}]}`)
+	config, err := os.ReadFile(f.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Dir(f.configPath), filepath.Base(f.configPath), strings.Replace(string(config), "{", `{ "factory": "mine",`, 1))
+
+	stdout := mustDispatchOK(t, f.configPath, f.boardPath)
+
+	if got := columnsOnBoard(t, f.boardPath)["a/b#1"]; got != "Check" {
+		t.Errorf("a/b#1 is in %q, want Check: another factory's ticket a-b#1 must not block its folder\n%s", got, stdout)
+	}
+}
