@@ -41,14 +41,14 @@ func (b *Board) Move(ticketID, stage, column string) error {
 	if !found {
 		return fmt.Errorf("ticket %q is not on GitHub project %s", ticketID, b.ref)
 	}
-	optionID, found := b.project.optionID(column)
+	optionID, found := b.project.status.optionID(column)
 	if !found {
 		return fmt.Errorf("GitHub project %s has no Status option %q (run stations init)", b.ref, column)
 	}
 	_, err := b.client.Query(moveMutation, map[string]any{
 		"project":      b.project.id,
 		"item":         itemID,
-		"statusField":  b.project.statusFieldID,
+		"statusField":  b.project.status.id,
 		"option":       optionID,
 		"outcomeField": b.project.outcomeFieldID,
 	})
@@ -71,7 +71,7 @@ func (b *Board) load() error {
 }
 
 func (p *project) requireStationsFields(ref Ref) error {
-	if p.statusFieldID == "" || p.outcomeFieldID == "" {
+	if p.status.id == "" || p.outcomeFieldID == "" {
 		return fmt.Errorf("GitHub project %s needs a %s and an %s field (run stations init)", ref, StatusField, OutcomeField)
 	}
 	return nil

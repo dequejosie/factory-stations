@@ -22,30 +22,35 @@ func (r Ref) String() string {
 	return fmt.Sprintf("%s/%d", r.Owner, r.Number)
 }
 
-type statusOption struct {
+type fieldOption struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Color       string `json:"color"`
 	Description string `json:"description"`
 }
 
-// project is what one full read of a GitHub project gives. An empty field id means the field is missing.
-type project struct {
-	id             string
-	statusFieldID  string
-	statusOptions  []statusOption
-	outcomeFieldID string
-	tickets        []board.Ticket
-	itemIDs        map[string]string
+// selectField is a single-select field of a project. An empty id means the project does not have it.
+type selectField struct {
+	id      string
+	options []fieldOption
 }
 
-func (p *project) optionID(column string) (string, bool) {
-	for _, option := range p.statusOptions {
-		if option.Name == column {
+func (f selectField) optionID(name string) (string, bool) {
+	for _, option := range f.options {
+		if option.Name == name {
 			return option.ID, true
 		}
 	}
 	return "", false
+}
+
+// project is what one full read of a GitHub project gives. An empty field id means the field is missing.
+type project struct {
+	id             string
+	status         selectField
+	outcomeFieldID string
+	tickets        []board.Ticket
+	itemIDs        map[string]string
 }
 
 const projectQuery = `
@@ -89,9 +94,9 @@ type projectPage struct {
 			ID     string `json:"id"`
 			Fields struct {
 				Nodes []struct {
-					ID      string         `json:"id"`
-					Name    string         `json:"name"`
-					Options []statusOption `json:"options"`
+					ID      string        `json:"id"`
+					Name    string        `json:"name"`
+					Options []fieldOption `json:"options"`
 				} `json:"nodes"`
 			} `json:"fields"`
 			Items struct {
@@ -154,7 +159,7 @@ func loadProject(client Client, ref Ref) (*project, error) {
 			for _, field := range raw.Fields.Nodes {
 				switch field.Name {
 				case StatusField:
-					loaded.statusFieldID, loaded.statusOptions = field.ID, field.Options
+					loaded.status = selectField{id: field.ID, options: field.Options}
 				case OutcomeField:
 					loaded.outcomeFieldID = field.ID
 				}

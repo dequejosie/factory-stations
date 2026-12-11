@@ -21,11 +21,11 @@ func Init(client Client, ref Ref, columns []string, dryRun bool) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	if loaded.statusFieldID == "" {
+	if loaded.status.id == "" {
 		return nil, fmt.Errorf("GitHub project %s has no %s field", ref, StatusField)
 	}
 
-	missingColumns := loaded.missingColumns(columns)
+	missingColumns := loaded.status.missingOptions(columns)
 	var added []string
 	for _, column := range missingColumns {
 		added = append(added, fmt.Sprintf("%s option %q", StatusField, column))
@@ -39,8 +39,8 @@ func Init(client Client, ref Ref, columns []string, dryRun bool) ([]string, erro
 
 	if len(missingColumns) > 0 {
 		if _, err := client.Query(addOptionsMutation, map[string]any{
-			"field":   loaded.statusFieldID,
-			"options": loaded.optionsWith(missingColumns),
+			"field":   loaded.status.id,
+			"options": loaded.status.optionsWith(missingColumns),
 		}); err != nil {
 			return nil, err
 		}
@@ -53,26 +53,26 @@ func Init(client Client, ref Ref, columns []string, dryRun bool) ([]string, erro
 	return added, nil
 }
 
-func (p *project) missingColumns(columns []string) []string {
+func (f selectField) missingOptions(names []string) []string {
 	var missing []string
-	for _, column := range columns {
-		if _, found := p.optionID(column); !found {
-			missing = append(missing, column)
+	for _, name := range names {
+		if _, found := f.optionID(name); !found {
+			missing = append(missing, name)
 		}
 	}
 	return missing
 }
 
 // optionsWith lists the existing options with their ids, so GitHub keeps them, then the new ones.
-func (p *project) optionsWith(newColumns []string) []map[string]any {
-	options := make([]map[string]any, 0, len(p.statusOptions)+len(newColumns))
-	for _, option := range p.statusOptions {
+func (f selectField) optionsWith(newNames []string) []map[string]any {
+	options := make([]map[string]any, 0, len(f.options)+len(newNames))
+	for _, option := range f.options {
 		options = append(options, map[string]any{
 			"id": option.ID, "name": option.Name, "color": option.Color, "description": option.Description,
 		})
 	}
-	for _, column := range newColumns {
-		options = append(options, map[string]any{"name": column, "color": newOptionColor, "description": ""})
+	for _, name := range newNames {
+		options = append(options, map[string]any{"name": name, "color": newOptionColor, "description": ""})
 	}
 	return options
 }
