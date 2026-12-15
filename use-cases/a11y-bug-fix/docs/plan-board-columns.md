@@ -2,7 +2,7 @@
 
 Goal: the factory works on a board the team already uses: "Sax Team - Scrum board" (https://github.com/orgs/dequelabs/projects/64). A stage's `column` is one of that board's Status options.
 
-This is a plan only. Nothing here is built. It needs slice 6d in `docs/tasks.md` (shared columns, a Stage field, a Factory field, `factory` and `intakeColumn`).
+This is a plan only. Nothing here is built. It needs slice 6d in `docs/tasks.md` (shared columns, a Stage field, a Factory field, `factory` and `intakeColumn`). The approval steps also need slices 12e to 12g, which are not built.
 
 ## Columns for every ticket
 
@@ -24,29 +24,29 @@ The columns mean the same for bugs, features and every other ticket type. Only t
 | Column | Stages | Who acts |
 |---|---|---|
 | Product Backlog | Triage | Skill, then a person approves |
-| On Deck | Reproduce, then Confirm | Skill, then a person |
+| On Deck | Reproduce, Check reproduction, then Confirm | Skill, script, then a person |
 | Active Sprint | Implement, self-review, QA (not built yet) | Skill |
-| Has PR | QA-readiness check, Human review, Address review, Watch PR | Skill, teammate, author, skill |
+| Has PR | QA-readiness check, Human review, Address review, Watch PR (undecided, see "Has PR" below) | Skill, teammate, author, skill |
 | QA | QA review | Person |
-| Done | Merged and approved | |
+| Done | A done stage (see "Not decided") | |
 
-- Reproduce does the prepare, check-reproduction and VoiceOver work inside one session. See `plan-fewer-stages.md`.
-- Triage is the first stage. Product Backlog is its column and the intake column.
+- Reproduce does the prepare and VoiceOver work inside one session. Check reproduction stays a script stage after it, so a person only sees a reproduction that a script has run. See `plan-fewer-stages.md`.
+- Triage is the first stage. Product Backlog is its column and the intake column. A ticket enters Triage only when a person sets its Factory field, because the engine skips tickets with none.
 - The QA-readiness check makes sure the PR has an accurate QA note and the ticket is ready for QA. It is a required PR check, so a merge is blocked until the note is accurate.
 - Address review is done by the author. The skill drafts replies and fixes, and the author approves them.
 
 ## How a person's approval moves a ticket
 
-- A person approves by answering the orchestrator or a helper session. It runs `stations decide`, which sets the Outcome field. The engine then moves the ticket.
-- The agent only passes on the person's answer. It never decides for them.
+- A person approves by answering a helper session. The helper session runs `stations decide`, which sets the Outcome field. The engine then moves the ticket.
+- The helper session only passes on the person's answer. It never decides for them.
 - A card dragged by hand keeps its old Stage, and the engine trusts the Stage. So nobody should drag cards to approve.
 
 ## Has PR
 
 - The engine cannot wait for a teammate's review. It also cannot watch a PR.
 - One agent can check a ticket that has a PR and set related fields. The engine then moves the ticket.
-- An agent stage cannot go straight to a `done` stage. A script stage that checks the work must sit between them.
-- GitHub moves the ticket on merge, so the factory does not need to notice the merge.
+- An agent stage cannot go straight to a `done` stage. A script stage that checks the work or a human stage must sit between them.
+- We assume GitHub moves the ticket on merge, so the factory does not need to notice the merge.
 - Whether `pr-upkeep` is reused, or a thin stage wraps it for one ticket's PR, is not decided.
 
 ## Reuse
@@ -58,6 +58,7 @@ The columns mean the same for bugs, features and every other ticket type. Only t
 
 ## Not decided
 
+- Who sets or clears the Stage after GitHub moves a merged ticket. The engine trusts the Stage, so it could run Watch PR again.
 - Which of the board's QA options GitHub moves a merged ticket to. The factory should use that one.
 - Whether a ticket really goes from Has PR to QA, or the team also uses the other QA options by hand.
 - Whether Has PR gets a new engine feature, or stays out of `stations.json` for now.
