@@ -91,6 +91,23 @@ func TestStatusListsOnlyThisFactorysTickets(t *testing.T) {
 	}
 }
 
+func TestStatusNamesTheStageTheEngineFoundAndTheBoardColumn(t *testing.T) {
+	statuses := Status(sharedColumnStages(), Scope{IntakeColumn: "Ready"}, []board.Ticket{
+		{ID: "finished", Column: "Working", Stage: "Done"},
+		{ID: "unplaced", Column: "Working"},
+	}, History{})
+
+	if len(statuses) != 2 {
+		t.Fatalf("got %d statuses, want 2: %+v", len(statuses), statuses)
+	}
+	if got := statuses[0]; got.StageID != "done" || got.Column != "Working" {
+		t.Errorf("finished = %+v, want stage done in column Working", got)
+	}
+	if got := statuses[1]; got.StageID != "" || got.Column != "Working" {
+		t.Errorf("unplaced = %+v, want no stage in column Working", got)
+	}
+}
+
 func TestStatusReadsAsOneLine(t *testing.T) {
 	status := TicketStatus{TicketID: "T-1", Status: StatusWaiting, Reason: "waits for a person in review"}
 

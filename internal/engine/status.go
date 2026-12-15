@@ -17,8 +17,12 @@ const (
 
 type TicketStatus struct {
 	TicketID string
-	Status   StatusWord
-	Reason   string
+	// StageID is the stage the engine found for the ticket. It is empty when it found none.
+	StageID string
+	// Column is where the board shows the ticket, which may be a column several stages share.
+	Column string
+	Status StatusWord
+	Reason string
 }
 
 func (s TicketStatus) String() string {
@@ -37,7 +41,7 @@ func Status(stages []config.Stage, scope Scope, tickets []board.Ticket, history 
 }
 
 func statusOf(placed placedTicket, next nextStep) TicketStatus {
-	status := TicketStatus{TicketID: placed.ID}
+	status := TicketStatus{TicketID: placed.ID, StageID: placed.stage.ID, Column: placed.Column}
 	switch next.kind {
 	case stepNoStage:
 		status.Status, status.Reason = StatusStuck, placed.noStage

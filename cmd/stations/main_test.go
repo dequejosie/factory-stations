@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -894,7 +895,133 @@ func TestStatusRefusesAnInvalidConfig(t *testing.T) {
 func TestStatusWithoutABoardPrintsUsageThatNamesIt(t *testing.T) {
 	code, _, stderr := runCommand("status", "../../examples/three-stage.json")
 
-	if code != 2 || !strings.Contains(stderr, "stations status <config-file>") {
+	if code != 2 || !strings.Contains(stderr, "stations status [--json] <config-file>") {
+		t.Errorf("exit code = %d, stderr = %q, want 2 and a usage line for status", code, stderr)
+	}
+}
+
+type jsonTicket struct {
+	ID, Stage, Column, Status, Reason string
+	// A pointer, so a test can tell a missing folder from an empty one.
+	Folder *string
+}
+
+type jsonSnapshot struct {
+	Version     int
+	GeneratedAt string
+	Factory     struct {
+		State         string
+		ConfigChanged bool
+	}
+	Tickets []jsonTicket
+}
+
+func mustStatusJSON(t *testing.T, configPath, boardPath string) jsonSnapshot {
+	t.Helper()
+	code, stdout, stderr := runCommand("status", "--json", configPath, boardPath)
+	if code != 0 {
+		t.Fatalf("status --json: exit code = %d (stderr: %q, stdout: %q)", code, stderr, stdout)
+	}
+	var snapshot jsonSnapshot
+	if err := json.Unmarshal([]byte(stdout), &snapshot); err != nil {
+		t.Fatalf("status --json printed something that is not JSON: %v\n%s", err, stdout)
+	}
+	return snapshot
+}
+
+func (s jsonSnapshot) ticket(t *testing.T, id string) jsonTicket {
+	t.Helper()
+	for _, ticket := range s.Tickets {
+		if ticket.ID == id {
+			return ticket
+		}
+	}
+	t.Fatalf("no ticket %q in the snapshot: %+v", id, s.Tickets)
+	return jsonTicket{}
+}
+
+func TestStatusJSONGivesTheFactoryStateAndEachTicketForTheExampleFactory(t *testing.T) {
+	snapshot := mustStatusJSON(t, "../../examples/three-stage.json", "../../examples/three-stage.board.json")
+
+	if snapshot.Version != 1 || snapshot.Factory.State != "idle" || snapshot.Factory.ConfigChanged {
+		t.Errorf("snapshot = %+v, want version 1 and an idle factory with no config change", snapshot)
+	}
+	if _, err := time.Parse(time.RFC3339, snapshot.GeneratedAt); err != nil {
+		t.Errorf("generatedAt = %q, want an RFC 3339 time: %v", snapshot.GeneratedAt, err)
+	}
+	var got []string
+	for _, ticket := range snapshot.Tickets {
+		got = append(got, fmt.Sprintf("%s %s %q %s", ticket.ID, ticket.Stage, ticket.Column, ticket.Status))
+		if ticket.Folder != nil {
+			t.Errorf("%s has folder %q, want none in a config without repos", ticket.ID, *ticket.Folder)
+		}
+	}
+	want := []string{
+		`post-1 write "Write" queued`,
+		`post-2 review "Review" waiting`,
+		`post-3 published "Published" done`,
+		`post-4 needs-attention "Needs attention" waiting`,
+		`post-5 review "Review" queued`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("tickets =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestStatusJSONSaysBusyWhileADispatchHoldsTheLock(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	holdLockFor(t, boardPath)
+
+	if got := mustStatusJSON(t, configPath, boardPath).Factory.State; got != "busy" {
+		t.Errorf("factory state = %q, want busy", got)
+	}
+}
+
+func TestStatusJSONNotesAChangedConfig(t *testing.T) {
+	configPath, boardPath := copyOfExampleFactory(t, oneTicketInWrite)
+	mustDispatchOK(t, configPath, boardPath)
+	changeOneCondition(t, configPath)
+
+	if !mustStatusJSON(t, configPath, boardPath).Factory.ConfigChanged {
+		t.Error("configChanged = false after a config edit, want true")
+	}
+}
+
+func TestStatusJSONGivesTheTicketFolderOnlyOnceTheFirstStageMadeIt(t *testing.T) {
+	f := newRepoFactory(t, `{"tickets":[{"id":"owner/repo#12","column":"Edit"}]}`)
+
+	if folder := mustStatusJSON(t, f.configPath, f.boardPath).ticket(t, "owner/repo#12").Folder; folder != nil {
+		t.Errorf("folder = %q before any stage ran, want none", *folder)
+	}
+
+	mustDispatchOK(t, f.configPath, f.boardPath)
+
+	folder := mustStatusJSON(t, f.configPath, f.boardPath).ticket(t, "owner/repo#12").Folder
+	if want := filepath.Join(f.workRoot, "owner-repo-12"); folder == nil || *folder != want {
+		t.Errorf("folder = %v, want %q, where the first stage made it", folder, want)
+	}
+}
+
+func TestStatusJSONGivesNoFolderToTwoTicketsThatGiveTheSameName(t *testing.T) {
+	f := newRepoFactory(t, `{"tickets":[{"id":"a/b#1","column":"Edit"}]}`)
+	mustDispatchOK(t, f.configPath, f.boardPath)
+	writeFile(t, filepath.Dir(f.boardPath), "board.json", `{"tickets":[
+		{"id":"a/b#1","column":"Check"},
+		{"id":"a-b#1","column":"Edit"}]}`)
+
+	snapshot := mustStatusJSON(t, f.configPath, f.boardPath)
+
+	for _, id := range []string{"a/b#1", "a-b#1"} {
+		if folder := snapshot.ticket(t, id).Folder; folder != nil {
+			t.Errorf("%s has folder %q, want none while another ticket gives the same name", id, *folder)
+		}
+	}
+}
+
+func TestStatusJSONWithoutABoardPrintsUsage(t *testing.T) {
+	code, _, stderr := runCommand("status", "--json", "../../examples/three-stage.json")
+
+	if code != 2 || !strings.Contains(stderr, "stations status [--json] <config-file>") {
 		t.Errorf("exit code = %d, stderr = %q, want 2 and a usage line for status", code, stderr)
 	}
 }

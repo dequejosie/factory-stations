@@ -24,7 +24,7 @@ Language: Go, standard library only. Every slice starts with a failing test.
 | 8 | the agent stage | done, and checked by hand |
 | 8b | a working folder per ticket | done, and checked by hand with Claude Code |
 | 12a | `stations status` | done |
-| 12c | `stations status --json` | not started |
+| 12c | `stations status --json` | done |
 | 12f | the orchestrator skill: repeat `dispatch` and report | not started |
 | 12e | `stations decide` | not started |
 | 12b | stage trail and attempt history | not started |
@@ -160,9 +160,10 @@ factory-stations/
   testdata/good.json          a valid config; good.mmd is its diagram
   testdata/invalid/           one bad config per validation error
   examples/three-stage.json   a made-up factory that proves the engine is generic; three-stage.board.json is its board
+  internal/snapshot/          turns the engine's status into the JSON snapshot; knows no rules (12c)
+  internal/snapshot/testdata/ the golden file that pins the snapshot's field names
 
 Planned (slice 12):
-  internal/snapshot/          turns the engine's status into the JSON snapshot; knows no rules (12c)
   adapters/claude-code/run-factory/  the orchestrator skill, watch.sh and open-helper.sh (12f, 12g)
   adapters/herdr/             the Herdr pane (12d)
 ```
@@ -638,7 +639,7 @@ Principles: the boundary section. The port lives in the use-case repo, on its ow
 
 Finished when: the two dry runs agree on the same board for the number of days you choose. The new engine replaces the old dispatcher only after you say so.
 
-## Slice 12 - ticket status, a JSON snapshot, `stations decide` and two adapters  (Claude writes, you review)  [12a done; the rest not started]
+## Slice 12 - ticket status, a JSON snapshot, `stations decide` and two adapters  (Claude writes, you review)  [12a and 12c done; the rest not started]
 
 Principles: 1 (a screen or a session can be replaced without touching the engine), 2 (ticket status is worked out in one place), 3 (the engine does not know about screens, sessions or AI tools), 4 (each part can be dropped without a rewrite).
 
@@ -662,7 +663,7 @@ Built in this order. Each part ends with something you can run and starts with a
 
 Finished when: `go test ./...` passes and `stations status` on a copy of `examples/three-stage.json` prints one line per ticket.
 
-### 12c - `stations status --json`
+### 12c - `stations status --json`  [done]
 
 1. A new package, `internal/snapshot`, turns the engine's answer into JSON with `version: 1`. It knows the format and no rules. It imports `engine`; `engine` does not import it.
 2. Each ticket has `id`, `stage`, `column`, `status`, `reason`, and `folder`. The factory part has `state` (`busy` or `idle`) and `configChanged`.

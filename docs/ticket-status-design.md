@@ -1,6 +1,6 @@
 # Showing ticket status
 
-Status: design. Slice 12a is built; the rest is not. Slices 12a-12g at the bottom.
+Status: design. Slices 12a and 12c are built; the rest is not. Slices 12a-12g at the bottom.
 
 ## The idea
 
@@ -118,6 +118,8 @@ Slice 12b adds to each ticket:
 Not planned yet: `title` and `url` (the board does not carry them, see slice 8b), and `costUsd` and `links` (nothing stores them yet).
 
 `stage` is the stage id. `folder` is the ticket folder. It is there only when the config has `repos`, the folder exists, and no other ticket gives the same folder name. Its path comes from the one function `workdir` uses to make and remove the folder.
+
+A field with no value is left out, never written as an empty string. A ticket with no stage has no `stage`, and a ticket with no folder has no `folder`. An adapter reads a missing field as "none".
 
 `version` is the only promise to adapters. A change that removes or renames a field raises it. New fields do not. `generatedAt` changes on every call, so an adapter that looks for changes leaves it out of the comparison.
 
