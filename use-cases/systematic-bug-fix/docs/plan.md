@@ -21,7 +21,7 @@ Source of the stage list: how issue #10166 was fixed by hand, compared with what
 |---|---|---|---|
 | Prepare | script | Makes the ticket folder. Writes the issue, comments and linked PRs to `evidence/ticket.md`. Sets up a real-extension run (matching Chromium, extension folder, `AXE_API_URL`, cookie). | `succeeded` to Debug |
 | Debug | agent | Runs `systematic-debugging` start to finish. Makes two commits: the failing test first, then the fix. Reads every `evidence/feedback-*.md` file. | `fixed` to Verify. `cannot-reproduce`, `needs-info` and `architectural-problem` (the skill's "three fixes failed, stop") to Needs you. |
-| Verify | script | Checks out the test commit alone and runs the new test, expecting a real assertion failure. Then checks out the fix commit and runs the full suite. The test command comes from the stage's `settings`. On any other outcome it writes the reason to `evidence/feedback-verify.md`. | `confirmed` to Self-review. `test-passes-without-fix`, `invalid-test` (the test breaks before it runs) and `suite-fails` to Debug. |
+| Verify | script | Finds the test commit: the one commit after the base branch whose subject starts with `test:`. If there is not exactly one, the outcome is `invalid-test`. The fix is `HEAD`, so later Debug and Self-review commits do not confuse it. Checks out the test commit alone and runs the new test, expecting a real assertion failure. Then checks out `HEAD` and runs the full suite. The test command comes from the stage's `settings`. On any other outcome it writes the reason to `evidence/feedback-verify.md`. | `confirmed` to Self-review. `test-passes-without-fix`, `invalid-test` (the test breaks before it runs) and `suite-fails` to Debug. |
 | Self-review | agent | Runs `dequelabs:review-pr`, fixes the valid findings. | `clean` to Design review. `fixed` to Verify. |
 | Design review | agent | A fresh session. Reads the issue and the diff, not the author's notes. Lists at least one other way to fix it. On `concerns` it writes `evidence/feedback-design-review.md`. | `sound` to QA. `concerns` to Debug. |
 | QA | human | The person types `/mdegen:qa`. An agent cannot start it. For `found-issues` the person first writes `evidence/feedback-qa.md`. | `passed` to Approve PR. `found-issues` to Debug. |
@@ -46,8 +46,8 @@ The engine's prompt holds only the ticket id, stage, skill names, repo paths and
   - the rule to write `needs-info` and stop, instead of asking, because a stage has no chat
   - where to write the question: `evidence/question.md`
   - to read `evidence/ticket.md` first, and `evidence/answer.md` if it exists
-  - to make two commits, the failing test first and the fix second, so Verify can check out the test commit alone
-  - to read every `evidence/feedback-*.md` file and fix what it says
+  - to make the failing test its own commit with a `test:` subject, then commit the fix, so Verify can check out the test commit alone
+  - to read every `evidence/feedback-*.md` file and fix what it says, then move each file it has read into `evidence/feedback-done/`, so the next pass sees only new feedback
 
 ## How text gets back to Debug
 
@@ -62,9 +62,9 @@ The engine does not check that these files exist. The wrapper skill must say wha
 ## Limits
 
 - Every agent stage has a `timeout`, and so does every script stage. Starting values, to adjust after the first real run (the a11y Reproduce stage uses 45m): Prepare 20m, Debug 60m, Verify 30m, Self-review 30m, Design review 20m, Open PR 5m, Cleanup 10m.
-- `maxAttempts`: Debug 3, Verify 6, Self-review 4. Design review uses the engine default of 3. It is not allowed on human stages.
+- `maxAttempts`: Debug 3, Verify 8, Self-review 4. Design review uses the engine default of 3. It is not allowed on human stages.
 - The attempt count is runs of one stage since a person last decided for the ticket. It does not reset when the ticket goes back to Debug. QA, Approve PR and Needs you are people, so they reset it.
-- Between two person decisions, Debug can send the ticket round the loop at most 3 times. Each pass runs Verify up to 2 times (once after Debug, once after a Self-review fix), so Verify's 6 never binds before Debug's 3. Self-review's 4 caps its own fix loop with Verify. Design review runs once per pass, so the default 3 matches Debug.
+- Between two person decisions, Debug can send the ticket round the loop at most 3 times. Each pass runs Verify once after Debug, plus once after each Self-review fix. Self-review's 4 caps the second kind of run across all passes. So Verify runs at most 3 + 4 = 7 times, and its 8 never binds. Design review runs once per pass, so the default 3 matches Debug.
 - `onError` for every agent stage is Needs you. This backs up the skill's "three failed fixes, stop" rule.
 
 ## Where each piece lives
@@ -89,9 +89,9 @@ Each step is one commit and starts with a failing test, as `AGENTS.md` requires.
 0. **Go or no-go check, by hand.** Run `claude -p` with `--plugin-dir` set to a plugin folder, and check that `systematic-debugging` from `~/.claude/skills` is found. If it is not, stop and change how the skill is loaded before any other step.
 1. **Flow test.** `tests/flow.test.sh` runs the factory through `stations dispatch` with a fake agent command, like step 1 of `a11y-bug-fix/docs/plan-fewer-stages.md`. First case: Debug with outcome `cannot-reproduce` lands in Needs you.
 2. **Happy path with fakes.** Fake outcomes carry a ticket from Prepare to Done. Every stage and transition above exists in `stations.json`.
-3. **Verify script.** Tests first: a test that passes without the fix gives `test-passes-without-fix`. A test that fails on an assertion, with the fix making the full suite pass, gives `confirmed`. A test that breaks before running gives `invalid-test`. A full suite that fails with the fix gives `suite-fails`. Each non-`confirmed` outcome writes `evidence/feedback-verify.md`.
-4. **Wrapper skill and the feedback files.** Test: with `question.md`, `answer.md` and a `feedback-*.md` present, the prompt that reaches Claude names all of them.
-5. **Loops and limits.** Test that the fourth Debug run in a row goes to Needs you, that `architectural-problem` goes to Needs you, that a ticket looping Self-review and Verify stops at Self-review's limit, that each Needs you outcome reaches the right stage, and that `abandon` ends in Done.
+3. **Verify script.** Tests first: a three-commit branch (test, fix, later fix) uses the `test:` commit and `HEAD`, and a branch with no or two `test:` commits gives `invalid-test`. A test that passes without the fix gives `test-passes-without-fix`. A test that fails on an assertion, with the fix making the full suite pass, gives `confirmed`. A test that breaks before running gives `invalid-test`. A full suite that fails with the fix gives `suite-fails`. Each non-`confirmed` outcome writes `evidence/feedback-verify.md`.
+4. **Wrapper skill and the feedback files.** Tests: the wrapper `SKILL.md` names `question.md`, `answer.md`, `feedback-*.md`, `feedback-done/` and each outcome word. A fake agent checks that the files exist and that a second pass sees only new feedback. Whether Claude really reads them can only be checked in step 8.
+5. **Loops and limits.** Test that Verify, with its limit of 8, is never the stage that trips first in the longest loop, that the fourth Debug run in a row goes to Needs you, that `architectural-problem` goes to Needs you, that a ticket looping Self-review and Verify stops at Self-review's limit, that each Needs you outcome reaches the right stage, and that `abandon` ends in Done.
 6. **Design review reading list.** Test that the folder it reads has no author notes.
 7. **Open PR and Cleanup scripts**, with a fake `gh`. The first real run happens only after the person approves.
 8. **First real run** on a closed, already-fixed ticket such as #10166.
