@@ -2,7 +2,7 @@
 
 Goal: the factory works on a board the team already uses: "Sax Team - Scrum board" (https://github.com/orgs/dequelabs/projects/64). A stage's `column` is one of that board's Status options.
 
-This is a plan only. Nothing here is built. It needs slice 6d in `docs/tasks.md` (shared columns, a Stage field, a Factory field, `factory` and `intakeColumn`). The approval steps also need slices 12e to 12g, which are not built.
+This is a plan only. Nothing here is built. Slice 6d in `docs/tasks.md` (shared columns, a Stage field, a Factory field, `factory` and `intakeColumn`) is built but not yet checked by hand. The approval steps also need slices 12e to 12g, which are not built.
 
 ## Columns for every ticket
 
@@ -14,7 +14,7 @@ The columns mean the same for bugs, features and every other ticket type. Only t
 | On Deck | The skill writes plans and specs. | Skill, then a person approves |
 | Active Sprint | Implement, self-review and run QA, so the work is ready for team review. | Skill |
 | Has PR | A teammate reviews. The author addresses comments. A watcher keeps the PR in shape. | Person and skill |
-| QA | GitHub moves the ticket here when the PR merges. QA reviews everything and approves. | Person |
+| QA | GitHub is assumed to move the ticket here when the PR merges. QA reviews everything and approves. | Person |
 | Done | QA approved. | |
 
 "In progress" stays unused. There is no "Needs you" column. A saved board view filtered on the Stage field shows what waits for a person.
