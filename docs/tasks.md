@@ -95,6 +95,7 @@ Each word has one meaning. If a doc or test needs a second meaning, pick a new w
 - **Attempt id:** `<ticket>/<stage>/<attempt>`. A stage puts it in what it creates outside, so a second run finds it instead of creating it twice.
 - **Event log:** a file with one line per decision, saying which rule matched.
 - **Ticket folder:** a folder for one ticket, with a checkout of each repo on the ticket's own branch. Stage commands run in it when the config has `repos`.
+- **Module:** a folder under `internal/`, or `cmd/stations`, with one focus. [modules.md](modules.md) says what each one does. It is not a Go module.
 - **Slice:** one small piece of building this project. It has nothing to do with stages.
 - **Ticket status:** the engine's one-word answer to "what happens to this ticket next": `queued`, `running`, `waiting`, `stuck` or `done`. It is not the board's Status field, which holds the column.
 - **Factory state:** `busy` while a dispatch holds the lock, else `idle`.
@@ -138,6 +139,8 @@ Checks that keep the boundary honest:
 - Anything the port cannot express in config becomes a change to the engine's extension points, not a special case.
 
 ## Layout
+
+What each module does, must not do and may import is in [modules.md](modules.md).
 
 ```
 factory-stations/
