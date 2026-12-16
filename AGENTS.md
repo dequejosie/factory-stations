@@ -10,6 +10,9 @@ Then read [docs/tasks.md](docs/tasks.md). Its table says which slices are done.
 It also defines the words we use, the package layout, the config format and the
 variables a stage command gets.
 
+Then read [docs/modules.md](docs/modules.md). It says what each module does and
+which modules it may import.
+
 ## Branches and pull requests
 
 Never commit or push to `main`. Josie reviews and merges every change.
@@ -43,6 +46,9 @@ Never commit or push to `main`. Josie reviews and merges every change.
 - Comments say why, never what.
 - Docs use plain words and one idea per sentence. Use each word in "Words used
   in this project" with its one meaning.
+- New plans and new code follow docs/modules.md. Before you add a job to a
+  module, check that it fits that module's focus. If it does not, use another
+  module or make a new one. Update modules.md in the same change.
 - Keep use-case words out of this repo. See "The boundary" in docs/tasks.md.
 - Commit subjects and PR titles start with `feat:`, `fix:`, `docs:`,
   `refactor:`, `test:` or `chore:`.

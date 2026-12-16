@@ -69,3 +69,13 @@ Checked by search: `Trigger`, `Lane` and `Settings` are never read. (Since slice
 - Dry-run lists every possible move per ticket, because the real outcome is only known after a stage runs.
 - The engine, command runner and dry-run tests were not run red on their own. They failed to compile before the code existed.
 - Saving the board rewrites the file with a different indent than a hand-written one. It changes no meaning, but it makes a hand-edited board file show as changed in a diff. Seen in a real run of `dispatch` on a copy of `examples/three-stage.board.json`.
+
+## Module focus (found while writing docs/modules.md)
+
+Work that sits outside its module's focus today. Nothing here is fixed yet.
+
+- **`cmd/stations` does more than wire things together.** Layout says it only wires. It also holds the saved-state file names (`historyPathFor`, `eventsPathFor`, `lockPathFor`, `withFactory`), the kind-to-runner router (`routeByKind`), the folder wrapper for stage runs (`inTicketFolder`, `ticketFolders`), and `boardNeeds`, which turns config into what a GitHub project needs.
+- **The engine formats text.** `Decision.String` and `DryRun.String` make the printed lines. Showing a result is a different job from deciding.
+- **`workdir` reads the home folder.** It expands a leading `~/`. The config docs say `reposDir` and `workRoot` may start with `~/`, so one rule about config values lives in `workdir`, not `config`.
+- **Layout in tasks.md is out of date.** `cmd/stations` also has `boardarg.go`. `adapters/claude-code/run-factory/` exists, with `SKILL.md` and `watch.sh`, but Layout lists it as planned and the slice 12f row says not started. I left tasks.md alone here because only the coordinating session edits it.
+
