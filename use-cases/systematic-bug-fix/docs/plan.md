@@ -24,7 +24,7 @@ Source of the stage list: how issue #10166 was fixed by hand, compared with what
 | Verify | script | Finds the test commit: the one commit after the base branch whose subject starts with `test:`. If there is not exactly one, the outcome is `invalid-test`. The fix is `HEAD`, so later Debug and Self-review commits do not confuse it. Checks out the test commit alone and runs the new test, expecting a real assertion failure. Then checks out `HEAD` and runs the full suite. The test command comes from the stage's `settings`. On any other outcome it writes the reason to `evidence/feedback-verify.md`. | `confirmed` to Self-review. `test-passes-without-fix`, `invalid-test` (the test breaks before it runs) and `suite-fails` to Debug. |
 | Self-review | agent | Runs `dequelabs:review-pr`, fixes the valid findings. | `clean` to Design review. `fixed` to Verify. |
 | Design review | agent | A fresh session. Reads the issue and the diff, not the author's notes. Lists at least one other way to fix it. On `concerns` it writes `evidence/feedback-design-review.md`. | `sound` to QA. `concerns` to Debug. |
-| QA | human | The person types `/mdegen:qa`. An agent cannot start it. For `found-issues` the person first writes `evidence/feedback-qa.md`. | `passed` to Approve PR. `found-issues` to Debug. |
+| QA | script | The shared `run-qa.sh` starts `/mdegen:qa` on the ticket's branch in a fresh session, because an agent cannot start it and the tester must not have seen the code. The script takes the skill name, the target and the report path as arguments. For `not-ready` it copies QA's report to `evidence/feedback-qa.md`. | `ready` to Approve PR. `not-ready` to Debug. `blocked-on-question` and `not-tested` to Needs you. |
 | Approve PR | human | The person reads the diff and PR text. For `changes-requested` the person first writes `evidence/feedback-approve.md`. | `approved` to Open PR. `changes-requested` to Debug. |
 | Open PR | script | Pushes, reopens the issue, writes the PR body from a template that names the trade-offs. | `succeeded` to Cleanup |
 | Cleanup | script | Deletes the dev test records and any extra browser installs. | `succeeded` to Done |
@@ -53,7 +53,7 @@ The engine's prompt holds only the ticket id, stage, skill names, repo paths and
 
 A human stage can only set an outcome word. It cannot carry text. Four stages send a ticket back to Debug (Verify, Design review, QA, Approve PR), so without text Debug would not know why and would likely repeat its fix. Text travels in files:
 
-1. The stage that sends the ticket back writes `evidence/feedback-<stage>.md`: Verify and Design review write it themselves, and for QA and Approve PR the person writes it before setting the outcome.
+1. The stage that sends the ticket back writes `evidence/feedback-<stage>.md`: Verify, Design review and QA write it themselves, and for Approve PR the person writes it before setting the outcome.
 2. For a question, Debug writes `evidence/question.md` and ends with `needs-info`. The person writes `evidence/answer.md` and sets `retry-debug`.
 3. Debug starts a fresh session. It reads the ticket, the question and answer, and every feedback file, then continues.
 
@@ -61,9 +61,9 @@ The engine does not check that these files exist. The wrapper skill must say wha
 
 ## Limits
 
-- Every agent stage has a `timeout`, and so does every script stage. Starting values, to adjust after the first real run (the a11y Reproduce stage uses 45m): Prepare 20m, Debug 60m, Verify 30m, Self-review 30m, Design review 20m, Open PR 5m, Cleanup 10m.
+- Every agent stage has a `timeout`, and so does every script stage. Starting values, to adjust after the first real run (the a11y Reproduce stage uses 45m): Prepare 20m, Debug 60m, Verify 30m, Self-review 30m, Design review 20m, QA 60m, Open PR 5m, Cleanup 10m.
 - `maxAttempts`: Debug 3, Verify 8, Self-review 4. Design review uses the engine default of 3. It is not allowed on human stages.
-- The attempt count is runs of one stage since a person last decided for the ticket. It does not reset when the ticket goes back to Debug. QA, Approve PR and Needs you are people, so they reset it.
+- The attempt count is runs of one stage since a person last decided for the ticket. It does not reset when the ticket goes back to Debug. Approve PR and Needs you are people, so they reset it. QA is a script, so it does not.
 - Between two person decisions, Debug can send the ticket round the loop at most 3 times. Each pass runs Verify once after Debug, plus once after each Self-review fix. Self-review's 4 caps the second kind of run across all passes. So Verify runs at most 3 + 4 = 7 times, and its 8 never binds. Design review runs once per pass, so the default 3 matches Debug.
 - `onError` for every agent stage is Needs you. This backs up the skill's "three failed fixes, stop" rule.
 
@@ -78,7 +78,7 @@ The engine does not check that these files exist. The wrapper skill must say wha
 | Setup of the real-product run | `prepare.sh` |
 
 Reuse before building, decided now:
-- `agent.sh` is shared as is. It is generic: it reads each stage's `allowedTools` from `settings` and loads the `plugin` folder next to the config. This use case's `stations.json` points `agentCommand` at `../a11y-bug-fix/scripts/agent.sh` for now. It becomes one copy only when a use case first moves out of this repo, and moving it must need no change to the script.
+- `agent.sh` and `run-qa.sh` are shared scripts. They are generic: `agent.sh` reads each stage's `allowedTools` from `settings` and loads the `plugin` folder next to the config, and `run-qa.sh` maps QA's verdict to an outcome. The `stations-dev` plan (`use-cases/stations-dev/docs/plan-dev-flow.md`) moves `agent.sh` to one shared home in its own pull request first, and makes it pass `--model` and `--effort` from a stage's `settings`. It writes `run-qa.sh` in that same home. This use case's `stations.json` points at that home.
 - `prepare.sh` and `check-reproduction.sh` are read as examples, and `prepare.sh` and `verify.sh` are new files. Each holds knowledge that differs: Prepare writes `ticket.md`, and Verify checks two commits. If a step finds a rule that is the same, move it into a shared file in that step, not a copy.
 - Do not use the a11y `reproduce` skill: it is accessibility-specific.
 
@@ -98,7 +98,7 @@ Each step is one commit and starts with a failing test, as `AGENTS.md` requires.
 
 ## Open items
 
-- **QA.** `/mdegen:qa` can only be started by the person. It needs a committed branch and refuses sessions that have seen the code. It needs the server-side prerelease flag in its test profile for flagged features. Decide who grants the flag, and whether the persistent QA profile can have it set ahead of time.
+- **QA.** `/mdegen:qa` needs a committed branch and refuses sessions that have seen the code, so `run-qa.sh` starts it in a fresh session. It needs the server-side prerelease flag in its test profile for flagged features. Decide who grants the flag, and whether the persistent QA profile can have it set ahead of time.
 - **Cleanup.** No call exists yet to delete the dev test records. Find the walnut delete call before step 7.
 - **Free-text answers.** The engine cannot carry them today, and no slice covers it. The file approach is a workaround. Slice 12e (`stations decide`) may be the right home later.
 - **Secrets.** The dev bearer token comes from `pnpm dlx @deque/axe-auth@next token --server https://axe.dequelabs.com`. It must never reach a log, a prompt or an evidence file.
