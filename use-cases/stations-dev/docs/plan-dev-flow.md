@@ -19,17 +19,16 @@ A ticket is one GitHub issue. Its id is `dequejosie/factory-stations#<number>`. 
 
 | # | Stage | Kind | Reuses | Outcomes, and where they go | Timeout |
 |---|---|---|---|---|---|
-| 1 | Groom | agent | `stations-dev:groom` (new) | `clear` to Spec. `drafted` to Spec. `blocked` to Needs you. | 15m |
-| 2 | Spec | agent | `stations-dev:spec` (new) | `specced` to Approve spec. `needs-split` to Split. `blocked` to Needs you. | 30m |
-| 3 | Split (optional) | agent | `stations-dev:split` (new) | `split` to Approve spec. `blocked` to Needs you. | 20m |
-| 4 | Approve spec | human | none | `approved` to Build. `changes-requested` to Spec. | none |
-| 5 | Build | agent | `stations-dev:build` (new) and a worker agent (new) | `built` to Open PR. `blocked` to Needs you. | 90m |
-| 6 | Open PR | script | `scripts/open-pr.sh` (new) | `opened` to Review | 5m |
-| 7 | Review | agent | `pr-review-cycle` | `reviewed` to QA | 90m |
-| 8 | QA | script | the shared `run-qa.sh` (new), which starts `/qa` | `ready` to Merge. `not-ready` to Build. `blocked-on-question` and `not-tested` to Needs you. | 60m |
-| 9 | Merge | human | none | `merged` and `closed` to Done | none |
-| 10 | Needs you | human | none | `retry-groom` to Groom. `retry-spec` to Spec. `retry-build` to Build. `abandon` to Done. | none |
-| 11 | Done | done | none | none | none |
+| 1 | Spec | agent | `stations-dev:spec` (new) | `specced` to Approve spec. `needs-split` to Split. `blocked` to Needs you. | 40m |
+| 2 | Split (optional) | agent | `stations-dev:split` (new) | `split` to Approve spec. `blocked` to Needs you. | 20m |
+| 3 | Approve spec | human | none | `approved` to Build. `changes-requested` to Spec. | none |
+| 4 | Build | agent | `stations-dev:build` (new) and a worker agent (new) | `built` to Open PR. `blocked` to Needs you. | 90m |
+| 5 | Open PR | script | `scripts/open-pr.sh` (new) | `opened` to Review | 5m |
+| 6 | Review | agent | `pr-review-cycle` | `reviewed` to QA | 90m |
+| 7 | QA | script | the shared `run-qa.sh` (new), which starts `/qa` | `ready` to Merge. `not-ready` to Build. `blocked-on-question` and `not-tested` to Needs you. | 60m |
+| 8 | Merge | human | none | `merged` and `closed` to Done | none |
+| 9 | Needs you | human | none | `retry-spec` to Spec. `retry-build` to Build. `abandon` to Done. | none |
+| 10 | Done | done | none | none | none |
 
 An error, a timeout or a reached attempt limit in any agent or script stage sends the ticket to Needs you through `onError`.
 
@@ -41,18 +40,15 @@ Each stage name is also its column.
 
 The engine does not give a stage the issue's title or body. Each stage reads the issue with `gh issue view`. The issue is the only thing that passes between stages, so the contract lives in one place.
 
-**Groom.** It checks whether the issue already has a clear outline. An outline is clear when it has a Problem (or Why), a Plan, Out of scope, and Acceptance criteria as a checklist, in the format of issues #14 and #15. Each criterion must be a measurable outcome, and no open question may remain.
-- A clear outline: outcome `clear`, and nothing is posted.
-- An unclear outline: it drafts one in that format and posts it as an issue comment. The issue body is left alone. Outcome `drafted`. A person sees the outline once, at Approve spec.
-- It cannot tell what the issue is about, or the issue is closed or a duplicate: outcome `blocked`.
-- The new skill reuses the checklist of `dequelabs:groom-ticket`. It does not call that skill, because that skill and `/groom-ticket` ask questions and edit the issue only after a person approves.
-
-**Spec.** It writes the contract on the issue.
-- First it saves the original body as a comment. The comment holds the attempt id, so a second run does not post it twice.
-- Then it rewrites the body. The product spec is the acceptance criteria. The tech spec goes in a `<details>` section with the numbered steps and the tests to write first.
+**Spec.** It writes the contract on the issue, in two steps.
+- **Check.** If the issue is closed, a duplicate, or too unclear to spec, the outcome is `blocked`. The open question goes in the reason. Nothing is posted.
+- **Write.** First it saves the original body as a comment. The comment holds the attempt id, so a second run does not post it twice. Then it rewrites the body in the format of issues #14 and #15: Problem (or Why), Plan, Out of scope, and Acceptance criteria as a checklist. The acceptance criteria are the product spec. Each one is a measurable outcome.
+- If the issue already has those sections, it keeps the author's text and only tightens the acceptance criteria.
+- The tech spec goes in a `<details>` section with the numbered steps and the tests to write first.
 - Outcome `needs-split` when the work is too big for one reviewable PR, or when parts of it can be built and checked on their own. Otherwise `specced`.
 - It adds a line to the tech spec: `Parent QA: yes` or `Parent QA: no`. Only a split ticket needs it.
 - The skill follows the shape of `factory-spec`, and follows `write-tech-spec` for the tech section.
+- It reuses the checklist of `dequelabs:groom-ticket`, but does not call that skill. That skill and `/groom-ticket` ask questions and edit the issue only after a person approves.
 
 **Split (optional).** It runs only after `needs-split`, so a small ticket never pays for it.
 - It writes a subtask plan into the tech spec's `<details>` section, as a list and a JSON block. Each subtask has a key, a title, the paths it may touch, `blockedBy`, `parallelSafe` and a check.
@@ -120,7 +116,7 @@ The subtask plan keeps the same fields in both versions, so only Split's last st
 | Rule | How |
 |---|---|
 | Own branch and worktree | The engine makes both for each ticket. `repos` is `["factory-stations"]`, `reposDir` is `~/Deque`, and `workRoot` is `~/Deque/factory-stations-worktrees`. The local branch is named after the ticket. Only the pushed branch is `<prefix>/<safe name>`. |
-| Never push to `main` | Groom, Spec, Split and Build get no `git push` permission. Open PR is the only stage that creates the pushed branch, and it refuses `main`. The engine's branch does not track `origin/HEAD`. Review must push fixes to the PR branch, and a permission rule cannot limit a push to one branch. GitHub's `main` is not protected, so branch protection is an open item below. |
+| Never push to `main` | Spec, Split and Build get no `git push` permission. Open PR is the only stage that creates the pushed branch, and it refuses `main`. The engine's branch does not track `origin/HEAD`. Review must push fixes to the PR branch, and a permission rule cannot limit a push to one branch. GitHub's `main` is not protected, so branch protection is an open item below. |
 | Tests first | Build's skill requires it. Nothing in the flow checks it by machine. A person asked for no separate Check stage. Review and the person reading the PR are the checks. |
 | Standard library only | Build's skill forbids a new `require`. Review looks for it. |
 | Design principles | Build reads `docs/design-principles.md` first. Review checks the diff against it. |
@@ -139,7 +135,7 @@ Each step is one commit. Each starts with a failing test, as `AGENTS.md` require
    - Do the Stage and Factory fields of slice 6d work on a throwaway GitHub project? That slice is built but not checked by hand.
 1. **Refactor the shared scripts, in its own pull request first.** The a11y use case holds the one agent command, `agent.sh`, with its test and the `git-repo.sh` test helper. Move them to one shared home that every use case points at. Tests first: the a11y tests still pass from the new place. Then `agent.sh` passes `--model` and `--effort` from a stage's `settings`, with a test. This pull request edits files the a11y branches in flight also touch, so check those first.
 2. **Flow test.** `tests/flow.test.sh` runs a copy of `stations.json` through `stations dispatch` with a fake agent command, like step 1 of `a11y-bug-fix/docs/plan-fewer-stages.md`. `stations validate` and `stations graph` pass on the config.
-3. **Every path with fakes.** Fake outcomes carry a ticket through each transition in the table. Cases include Groom `clear` and `drafted`, Spec `needs-split`, and QA `not-ready` back to Build.
+3. **Every path with fakes.** Fake outcomes carry a ticket through each transition in the table. Cases include Spec `blocked` and `needs-split`, and QA `not-ready` back to Build.
 4. **`open-pr.sh`**, with a fake `gh` and a local bare remote. Tests: it refuses `main`, refuses a title with no prefix, opens a draft, reuses an existing PR, and never forces a push.
 5. **`run-qa.sh`**, in the shared home, with a fake `claude`. Tests: each verdict maps to its outcome, `--model` and `--effort` are passed, the report is copied for `not-ready`, and a missing result is an error.
 6. **The skills and the worker agent.** Shell tests check that each skill names its outcome words and the files it uses. Whether Claude follows the text can only be checked in step 8.
